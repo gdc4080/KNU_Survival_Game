@@ -1,0 +1,294 @@
+{
+  "models": [
+    {
+      "name": "FoundryArch",
+      "parts": 62,
+      "triangles": 6928,
+      "sizeMetres": [
+        4.291,
+        0.777,
+        4.98
+      ]
+    },
+    {
+      "name": "ShutterPortal",
+      "parts": 18,
+      "triangles": 1464,
+      "sizeMetres": [
+        4.75,
+        0.56,
+        3.725
+      ]
+    },
+    {
+      "name": "SpalledWall",
+      "parts": 13,
+      "triangles": 1432,
+      "sizeMetres": [
+        3.7,
+        0.937,
+        2.892
+      ]
+    },
+    {
+      "name": "LoadingCanopy",
+      "parts": 27,
+      "triangles": 4116,
+      "sizeMetres": [
+        4.89,
+        1.62,
+        0.867
+      ]
+    },
+    {
+      "name": "DieselSet",
+      "parts": 30,
+      "triangles": 2951,
+      "sizeMetres": [
+        3.15,
+        1.312,
+        1.97
+      ]
+    },
+    {
+      "name": "CentrifugalPump",
+      "parts": 31,
+      "triangles": 1604,
+      "sizeMetres": [
+        3.25,
+        1.25,
+        2.04
+      ]
+    },
+    {
+      "name": "PressureReceiver",
+      "parts": 23,
+      "triangles": 3604,
+      "sizeMetres": [
+        2.538,
+        2.642,
+        4.24
+      ]
+    },
+    {
+      "name": "ValveHeader",
+      "parts": 14,
+      "triangles": 1624,
+      "sizeMetres": [
+        3.6,
+        0.69,
+        2.415
+      ]
+    },
+    {
+      "name": "ExtractorFan",
+      "parts": 16,
+      "triangles": 3348,
+      "sizeMetres": [
+        1.75,
+        0.67,
+        1.75
+      ]
+    },
+    {
+      "name": "DispatchRack",
+      "parts": 27,
+      "triangles": 2868,
+      "sizeMetres": [
+        2.31,
+        0.97,
+        2.3
+      ]
+    },
+    {
+      "name": "SackTruck",
+      "parts": 10,
+      "triangles": 936,
+      "sizeMetres": [
+        1.05,
+        0.9,
+        1.249
+      ]
+    },
+    {
+      "name": "ClerkDesk",
+      "parts": 52,
+      "triangles": 5472,
+      "sizeMetres": [
+        2.0,
+        0.953,
+        1.488
+      ]
+    },
+    {
+      "name": "PlywoodChair",
+      "parts": 6,
+      "triangles": 520,
+      "sizeMetres": [
+        0.603,
+        0.59,
+        1.078
+      ]
+    },
+    {
+      "name": "OilDrum",
+      "parts": 2,
+      "triangles": 600,
+      "sizeMetres": [
+        0.62,
+        0.62,
+        0.93
+      ]
+    },
+    {
+      "name": "PendantLamp",
+      "parts": 3,
+      "triangles": 428,
+      "sizeMetres": [
+        0.74,
+        0.74,
+        1.142
+      ]
+    },
+    {
+      "name": "DemolitionPile",
+      "parts": 12,
+      "triangles": 1556,
+      "sizeMetres": [
+        1.674,
+        0.946,
+        0.376
+      ]
+    },
+    {
+      "name": "GratedStair",
+      "parts": 86,
+      "triangles": 9160,
+      "sizeMetres": [
+        2.05,
+        4.332,
+        2.484
+      ]
+    },
+    {
+      "name": "Switchboard",
+      "parts": 30,
+      "triangles": 2128,
+      "sizeMetres": [
+        1.64,
+        0.873,
+        1.8
+      ]
+    },
+    {
+      "name": "FittersBench",
+      "parts": 14,
+      "triangles": 1384,
+      "sizeMetres": [
+        2.8,
+        1.05,
+        1.35
+      ]
+    },
+    {
+      "name": "FreightPallet",
+      "parts": 23,
+      "triangles": 2484,
+      "sizeMetres": [
+        1.38,
+        1.14,
+        1.048
+      ]
+    },
+    {
+      "name": "YardSilo",
+      "parts": 53,
+      "triangles": 6079,
+      "sizeMetres": [
+        4.04,
+        4.743,
+        11.17
+      ]
+    },
+    {
+      "name": "MasonryLeaf",
+      "parts": 1,
+      "triangles": 108,
+      "sizeMetres": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "name": "RivetedColumn",
+      "parts": 9,
+      "triangles": 620,
+      "sizeMetres": [
+        0.65,
+        0.6,
+        5.05
+      ]
+    },
+    {
+      "name": "GratingDeck",
+      "parts": 65,
+      "triangles": 7020,
+      "sizeMetres": [
+        8.0,
+        4.0,
+        0.2
+      ]
+    },
+    {
+      "name": "OpenCabinet",
+      "parts": 15,
+      "triangles": 1524,
+      "sizeMetres": [
+        0.98,
+        1.285,
+        2.0
+      ]
+    },
+    {
+      "name": "TornSettee",
+      "parts": 11,
+      "triangles": 1240,
+      "sizeMetres": [
+        3.08,
+        1.22,
+        1.283
+      ]
+    },
+    {
+      "name": "RuinedTenement",
+      "parts": 176,
+      "triangles": 19140,
+      "sizeMetres": [
+        8.342,
+        8.688,
+        9.32
+      ]
+    },
+    {
+      "name": "BurntSaloon",
+      "parts": 23,
+      "triangles": 2252,
+      "sizeMetres": [
+        2.06,
+        4.435,
+        1.751
+      ]
+    },
+    {
+      "name": "TransferRiser",
+      "parts": 17,
+      "triangles": 1860,
+      "sizeMetres": [
+        4.36,
+        0.69,
+        5.0
+      ]
+    }
+  ]
+}

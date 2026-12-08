@@ -1,0 +1,59 @@
+{
+  "bones": [
+    {
+      "name": "Hips",
+      "parent": "",
+      "length": 0.13999998752559878
+    },
+    {
+      "name": "Spine",
+      "parent": "Hips",
+      "length": 0.5
+    },
+    {
+      "name": "Head",
+      "parent": "Spine",
+      "length": 0.3981205618180908
+    },
+    {
+      "name": "LArm",
+      "parent": "Spine",
+      "length": 0.35014287903929336
+    },
+    {
+      "name": "LForearm",
+      "parent": "LArm",
+      "length": 0.2694438315508691
+    },
+    {
+      "name": "RArm",
+      "parent": "Spine",
+      "length": 0.35014287903929336
+    },
+    {
+      "name": "RForearm",
+      "parent": "RArm",
+      "length": 0.2694438315508691
+    },
+    {
+      "name": "LThigh",
+      "parent": "Hips",
+      "length": 0.42118881847661593
+    },
+    {
+      "name": "LShin",
+      "parent": "LThigh",
+      "length": 0.40264746509888144
+    },
+    {
+      "name": "RThigh",
+      "parent": "Hips",
+      "length": 0.42118881847661593
+    },
+    {
+      "name": "RShin",
+      "parent": "RThigh",
+      "length": 0.40264746509888144
+    }
+  ]
+}

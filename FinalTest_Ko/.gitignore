@@ -1,0 +1,38 @@
+# Unity caches, local settings and generated builds
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+/[Rr]ecordings/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ee]xported[Oo]bj/
+/[Ss]ysinfo.txt
+
+# Local play-test output and Unity editor recovery copies
+/Artifacts/
+/Assets/_Recovery/
+/Assets/_Recovery.meta
+
+# Separate Git checkout inside this project
+/KNU_Survival_Game/
+
+# IDE state and Unity-generated solution files
+/.vs/
+/.idea/
+/*.csproj
+/*.sln
+/*.slnx
+/*.unityproj
+*.suo
+*.userprefs
+*.csproj.user
+
+# OS metadata and Blender backup copies (keep the .blend sources)
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.blend[0-9]
+*.blend[0-9][0-9]

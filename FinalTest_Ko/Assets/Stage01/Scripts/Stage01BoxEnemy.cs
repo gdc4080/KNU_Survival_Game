@@ -1,0 +1,226 @@
+using UnityEngine;
+using UnityEngine.AI;
+
+namespace Stage01
+{
+    public sealed class Stage01BoxEnemy : MonoBehaviour
+    {
+        [SerializeField, Min(1)] int hitsRemaining = 6;
+        Stage01Player player;
+        CharacterController controller;
+        BoxCollider hull;
+        Stage01ZombieMotion motion;
+        bool attacking, damageApplied;
+        float attackStarted, nextAttack;
+        const float AttackDuration = .82f;
+        const float ImpactTime = AttackDuration * .50f;
+        const float SwingStartRange = 1.8f;
+        const float StrikeReach = 2.38f;
+        const float SwingSpeedFraction = .68f;
+        NavMeshAgent agent;
+        float nextPath, strideDistance;
+        AudioSource voice, footsteps;
+        AudioClip moanLow, moanRasp, roar, deathGroan;
+        float nextMoan;
+        AudioClip leftStep, rightStep, lunge;
+        bool leftFoot;
+
+        void Awake()
+        {
+            player = FindAnyObjectByType<Stage01Player>();
+            if (player) controller = player.GetComponent<CharacterController>();
+            hull = GetComponent<BoxCollider>();
+            agent = GetComponent<NavMeshAgent>();
+            if (agent && player) agent.speed = player.walkSpeed * 1.2f;
+            motion = GetComponent<Stage01ZombieMotion>();
+            voice = gameObject.AddComponent<AudioSource>();
+            voice.playOnAwake = false;
+            voice.spatialBlend = 1f;
+            voice.dopplerLevel = 0f;
+            voice.minDistance = 1.5f;
+            voice.maxDistance = 24f;
+            footsteps = gameObject.AddComponent<AudioSource>();
+            footsteps.playOnAwake = false;
+            footsteps.volume = .4f;
+            footsteps.spatialBlend = voice.spatialBlend;
+            footsteps.dopplerLevel = voice.dopplerLevel;
+            footsteps.minDistance = voice.minDistance;
+            footsteps.maxDistance = voice.maxDistance;
+            moanLow = Resources.Load<AudioClip>("ZombieMoanLow");
+            moanRasp = Resources.Load<AudioClip>("ZombieMoanRasp");
+            roar = Resources.Load<AudioClip>("ZombieRoar");
+            deathGroan = Resources.Load<AudioClip>("ZombieDeath");
+            nextMoan = Time.time + Random.Range(.8f, 4.2f);
+            leftStep = Resources.Load<AudioClip>("ZombieShuffle1");
+            rightStep = Resources.Load<AudioClip>("ZombieShuffle2");
+            lunge = Resources.Load<AudioClip>("ZombieLunge");
+            strideDistance = Random.Range(0f, 1.2f);
+        }
+
+        void Update()
+        {
+            if (hitsRemaining <= 0 || !agent || !agent.enabled || !agent.isOnNavMesh) return;
+            if (!player || player.Health == 0)
+            {
+                agent.isStopped = true;
+                attacking = false;
+                if (motion) motion.EndAttack();
+                return;
+            }
+            agent.isStopped = false;
+            if (!ReferenceEquals(turret, null) && (!turret || !turret.isActiveAndEnabled))
+            {
+                ReleaseTurret();
+                attacking = false;
+                agent.speed = player.walkSpeed * 1.2f;
+                if (motion) motion.EndAttack();
+                nextPath = 0;
+            }
+            TrackTarget();
+            if (attacking)
+            {
+                float elapsed = Time.time - attackStarted;
+                if (motion) motion.SetAttackPose(elapsed / AttackDuration, AimPoint - transform.position);
+                if (!damageApplied && elapsed >= ImpactTime)
+                {
+                    damageApplied = true;
+                    if (InAttackRange(StrikeReach) && ClearStrike())
+                    {
+                        if (turret) turret.TakeStrike();
+                        else player.TakeContactDamage();
+                    }
+                }
+                if (elapsed >= AttackDuration)
+                {
+                    agent.speed = player.walkSpeed * 1.2f;
+                    attacking = false;
+                    nextAttack = Time.time + .25f;
+                    if (motion) motion.EndAttack();
+                }
+                return;
+            }
+            if (InAttackRange(SwingStartRange) && ClearStrike())
+            {
+                if (Time.time >= nextAttack)
+                {
+                    agent.speed = player.walkSpeed * 1.2f * SwingSpeedFraction;
+                    attacking = true;
+                    damageApplied = false;
+                    attackStarted = Time.time;
+                    voice.pitch = Random.Range(.92f, 1.06f);
+                    voice.Stop();
+                    voice.clip = roar;
+                    voice.volume = .30f;
+                    voice.Play();
+                    footsteps.PlayOneShot(lunge, .18f);
+                    nextMoan = Time.time + Random.Range(4f, 8f);
+                    if (motion) motion.SetAttackPose(0, AimPoint - transform.position);
+                }
+                return;
+            }
+            if (Time.time >= nextMoan && !voice.isPlaying)
+            {
+                voice.pitch = Random.Range(.88f, 1.07f);
+                voice.clip = Random.value < .5f ? moanLow : moanRasp;
+                voice.volume = .18f;
+                voice.Play();
+                nextMoan = Time.time + Random.Range(4f, 8f);
+            }
+            strideDistance += agent.velocity.magnitude * Time.deltaTime;
+            if (strideDistance >= 1.25f)
+            {
+                strideDistance %= 1.25f;
+                leftFoot = !leftFoot;
+                footsteps.pitch = Random.Range(.91f, 1.08f);
+                footsteps.PlayOneShot(leftFoot ? leftStep : rightStep, .42f);
+            }
+        }
+
+        Stage01Turret turret;
+        Vector3 AimPoint => turret ? turret.transform.position + Vector3.up * .72f :
+            controller.transform.TransformPoint(controller.center);
+
+        void ReleaseTurret()
+        {
+            if (turret) turret.Pursuers--;
+            turret = null;
+        }
+
+        void OnDisable() => ReleaseTurret();
+
+        void TrackTarget()
+        {
+            if (Time.time < nextPath) return;
+            nextPath = Time.time + (attacking ? .08f : .15f);
+            if (!attacking && !turret)
+            {
+                foreach (var deployed in Stage01Turret.Deployed)
+                {
+                    if (deployed.Pursuers >= 2 || (deployed.transform.position - transform.position).sqrMagnitude > 225f) continue;
+                    var path = new NavMeshPath();
+                    if (!agent.CalculatePath(deployed.transform.position, path) || path.status != NavMeshPathStatus.PathComplete) continue;
+                    turret = deployed;
+                    turret.Pursuers++;
+                    break;
+                }
+            }
+            Vector3 destination = turret ? turret.transform.position : player.transform.position;
+            if (NavMesh.SamplePosition(destination, out var target, 2f, agent.areaMask))
+                agent.SetDestination(target.position);
+        }
+
+        internal int ShotDamage(Ray ray) => motion && motion.HeadIntersects(ray) ? 2 : 1;
+        public void Hit(Ray ray) => ApplyDamage(ShotDamage(ray), ray.direction);
+
+        public void Hit() => ApplyDamage(1, Vector3.zero);
+
+        internal void ApplyDamage(int amount, Vector3 impactDirection, float pushScale = 1f)
+        {
+            if (hitsRemaining <= 0) return;
+            hitsRemaining -= amount;
+            if (hitsRemaining > 0) return;
+            ReleaseTurret();
+            // Disable gameplay immediately; keep the visual alive for its death sequence.
+            if (agent)
+            {
+                if (agent.enabled && agent.isOnNavMesh) { agent.isStopped = true; agent.ResetPath(); }
+                agent.enabled = false;
+            }
+            voice.Stop();
+            footsteps.Stop();
+            voice.clip = deathGroan;
+            voice.volume = .36f;
+            voice.pitch = Random.Range(.94f, 1.04f);
+            voice.Play();
+            if (hull) hull.enabled = false;
+            if (motion) motion.Die(impactDirection, pushScale);
+            else Destroy(gameObject);
+        }
+
+        bool InAttackRange(float range)
+        {
+            if (!controller || !controller.enabled || !player || player.Health == 0) return false;
+            Vector3 center = AimPoint;
+            Vector3 delta = center - transform.position;
+            return Mathf.Abs(delta.y) < 1.2f && new Vector2(delta.x, delta.z).sqrMagnitude <= range * range;
+        }
+
+        bool ClearStrike()
+        {
+            Vector3 origin = transform.position + Vector3.up * .35f;
+            Vector3 delta = AimPoint - origin;
+            // Do not hit through walls or props; ignore our own hull and the target.
+            foreach (var hit in Physics.RaycastAll(origin, delta.normalized, delta.magnitude, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                if (hit.transform.IsChildOf(transform) || hit.transform.IsChildOf(turret ? turret.transform : player.transform)) continue;
+                return false;
+            }
+            if (attacking && motion && motion.visual)
+            {
+                delta.y = 0;
+                return Vector3.Dot(motion.visual.forward, delta.normalized) > .45f;
+            }
+            return true;
+        }
+    }
+}
