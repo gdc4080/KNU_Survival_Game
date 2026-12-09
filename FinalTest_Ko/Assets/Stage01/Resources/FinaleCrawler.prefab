@@ -48,7 +48,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9e441af0620c81c49b9c190f431b9b14, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Stage01.Stage01BoxEnemy
-  hitsRemaining: 12
+  hitsRemaining: 36
+  canPounce: 1
 --- !u!65 &4310010003
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -68,7 +69,7 @@ BoxCollider:
   m_ProvidesContacts: 0
   m_Enabled: 0
   serializedVersion: 3
-  m_Size: {x: 1.65, y: 1.56, z: 2.35}
+  m_Size: {x: 1.815, y: 1.716, z: 2.585}
   m_Center: {x: 0, y: 0, z: 0}
 --- !u!195 &4310010004
 NavMeshAgent:
@@ -79,7 +80,7 @@ NavMeshAgent:
   m_GameObject: {fileID: 4310010000}
   m_Enabled: 0
   m_AgentTypeID: 0
-  m_Radius: 0.72
+  m_Radius: 0.792
   m_Speed: 3
   m_Acceleration: 12
   avoidancePriority: 50
@@ -88,8 +89,8 @@ NavMeshAgent:
   m_AutoTraverseOffMeshLink: 1
   m_AutoBraking: 1
   m_AutoRepath: 1
-  m_Height: 1.56
-  m_BaseOffset: 0.78
+  m_Height: 1.716
+  m_BaseOffset: 0.858
   m_WalkableMask: 4294967295
   m_ObstacleAvoidanceType: 4
 --- !u!114 &4310010005
@@ -104,6 +105,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 29bc64b8e5ffb38469573242ce6f3ac9, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Stage01.Stage01ZombieMotion
+  crawlerWalkLift: 0.14
   visual: {fileID: 4310010007}
   walk: {fileID: 4310010008}
 --- !u!1001 &4310010006
@@ -115,12 +117,24 @@ PrefabInstance:
     m_TransformParent: {fileID: 4310010001}
     m_Modifications:
     - target: {fileID: -8679921383154817045, guid: ce91f38e856c421bba28348c597e11d0, type: 3}
+      propertyPath: m_LocalScale.x
+      value: 1.1
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: ce91f38e856c421bba28348c597e11d0, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 1.1
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: ce91f38e856c421bba28348c597e11d0, type: 3}
+      propertyPath: m_LocalScale.z
+      value: 1.1
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: ce91f38e856c421bba28348c597e11d0, type: 3}
       propertyPath: m_LocalPosition.x
       value: 0
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: ce91f38e856c421bba28348c597e11d0, type: 3}
       propertyPath: m_LocalPosition.y
-      value: -0.77
+      value: -0.847
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: ce91f38e856c421bba28348c597e11d0, type: 3}
       propertyPath: m_LocalPosition.z

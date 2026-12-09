@@ -8,9 +8,11 @@ namespace Stage01
         internal int Pursuers { get; set; }
         int durability = 5;
 
-        internal void TakeStrike()
+        internal void TakeStrike(int damage = 1)
         {
-            if (durability <= 0 || --durability > 0) return;
+            if (durability <= 0) return;
+            durability -= damage;
+            if (durability > 0) return;
             gameObject.SetActive(false);
             Destroy(gameObject);
         }

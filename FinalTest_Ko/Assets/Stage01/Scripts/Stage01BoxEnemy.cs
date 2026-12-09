@@ -6,6 +6,13 @@ namespace Stage01
     public sealed class Stage01BoxEnemy : MonoBehaviour
     {
         [SerializeField, Min(1)] int hitsRemaining = 6;
+        [SerializeField] bool canPounce;
+        float ChaseSpeed => player.walkSpeed * (canPounce ? 1.44f : 1.2f);
+        int AttackDamage => canPounce ? 2 : 1;
+        const float Windup = .42f, Landing = .38f;
+        bool pouncing, pounceHit;
+        float flightTime, nextPounce, pounceStart, floorOffset, travel;
+        Vector3 launch, heading;
         Stage01Player player;
         CharacterController controller;
         BoxCollider hull;
@@ -31,7 +38,7 @@ namespace Stage01
             if (player) controller = player.GetComponent<CharacterController>();
             hull = GetComponent<BoxCollider>();
             agent = GetComponent<NavMeshAgent>();
-            if (agent && player) agent.speed = player.walkSpeed * 1.2f;
+            if (agent && player) agent.speed = ChaseSpeed;
             motion = GetComponent<Stage01ZombieMotion>();
             voice = gameObject.AddComponent<AudioSource>();
             voice.playOnAwake = false;
@@ -62,20 +69,23 @@ namespace Stage01
             if (hitsRemaining <= 0 || !agent || !agent.enabled || !agent.isOnNavMesh) return;
             if (!player || player.Health == 0)
             {
+                if (pouncing) FinishPounce();
                 agent.isStopped = true;
                 attacking = false;
                 if (motion) motion.EndAttack();
                 return;
             }
+            if (pouncing) { AdvancePounce(); return; }
             agent.isStopped = false;
             if (!ReferenceEquals(turret, null) && (!turret || !turret.isActiveAndEnabled))
             {
                 ReleaseTurret();
                 attacking = false;
-                agent.speed = player.walkSpeed * 1.2f;
+                agent.speed = ChaseSpeed;
                 if (motion) motion.EndAttack();
                 nextPath = 0;
             }
+            if (canPounce && !attacking && !turret && Time.time >= nextPounce && TryPounce()) return;
             TrackTarget();
             if (attacking)
             {
@@ -86,13 +96,13 @@ namespace Stage01
                     damageApplied = true;
                     if (InAttackRange(StrikeReach) && ClearStrike())
                     {
-                        if (turret) turret.TakeStrike();
-                        else player.TakeContactDamage();
+                        if (turret) turret.TakeStrike(AttackDamage);
+                        else player.TakeContactDamage(AttackDamage);
                     }
                 }
                 if (elapsed >= AttackDuration)
                 {
-                    agent.speed = player.walkSpeed * 1.2f;
+                    agent.speed = ChaseSpeed;
                     attacking = false;
                     nextAttack = Time.time + .25f;
                     if (motion) motion.EndAttack();
@@ -103,7 +113,7 @@ namespace Stage01
             {
                 if (Time.time >= nextAttack)
                 {
-                    agent.speed = player.walkSpeed * 1.2f * SwingSpeedFraction;
+                    agent.speed = ChaseSpeed * SwingSpeedFraction;
                     attacking = true;
                     damageApplied = false;
                     attackStarted = Time.time;
@@ -136,6 +146,70 @@ namespace Stage01
             }
         }
 
+        bool TryPounce()
+        {
+            if (!InAttackRange(12f) || !ClearStrike() || player.InCutscene) return false;
+            Vector3 delta = Vector3.ProjectOnPlane(AimPoint - transform.position, Vector3.up);
+            if (delta.sqrMagnitude < .01f) return false;
+            heading = delta.normalized;
+            float approach = Mathf.Max(0f, delta.magnitude - .85f);
+            travel = approach * 2f;
+            launch = transform.position;
+            if (agent.Raycast(launch + heading * approach, out _) || ObstacleAhead(approach)) return false;
+            if (agent.Raycast(launch + heading * travel, out var edge))
+                travel = Mathf.Clamp(Vector3.Dot(edge.position - launch, heading), 0f, travel);
+            flightTime = Mathf.Clamp(travel / 16f, .68f, 1.18f);
+            floorOffset = agent.baseOffset;
+            agent.ResetPath();
+            agent.isStopped = true;
+            pounceStart = Time.time;
+            nextPounce = pounceStart + 10f;
+            pouncing = true;
+            pounceHit = false;
+            voice.PlayOneShot(roar,.3f);
+            motion.SetPouncePose(0, heading);
+            return true;
+        }
+
+        bool ObstacleAhead(float distance)
+        {
+            if (distance <= .001f) return false;
+            foreach (var hit in Physics.BoxCastAll(transform.position, hull.size * .45f, heading,
+                transform.rotation, distance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                if (!hit.transform.IsChildOf(transform) && !hit.transform.IsChildOf(player.transform)) return true;
+            return false;
+        }
+
+        void AdvancePounce()
+        {
+            float age = Time.time - pounceStart;
+            float t = Mathf.Clamp01((age - Windup) / flightTime);
+            if (t > 0)
+            {
+                float step = Mathf.Max(0, travel * Mathf.Lerp(t, Mathf.SmoothStep(0, 1, t), .35f) - Vector3.Dot(transform.position - launch, heading));
+                if (ObstacleAhead(step)) travel = Mathf.Max(0,Vector3.Dot(transform.position-launch,heading));
+                else if (step > 0) agent.Move(heading * step);
+                agent.baseOffset = floorOffset + .46f * 4f * t * (1f-t);
+                if (!pounceHit && age <= Windup + flightTime + .05f && InAttackRange(1.65f) && ClearStrike())
+                {
+                    player.TakeContactDamage(AttackDamage);
+                    pounceHit = true;
+                }
+            }
+            float poseTime = age < Windup ? .36f * age / Windup :
+                .36f + .46f * t + .30f * Mathf.Clamp01((age-Windup-flightTime)/Landing);
+            motion.SetPouncePose(poseTime, heading);
+            if (age >= Windup + flightTime + Landing) FinishPounce();
+        }
+
+        void FinishPounce()
+        {
+            pouncing = false;
+            agent.baseOffset = floorOffset;
+            motion.SetPouncePose(-1, heading);
+            nextAttack = Time.time + .35f;
+            nextPath = 0;
+        }
         Stage01Turret turret;
         Vector3 AimPoint => turret ? turret.transform.position + Vector3.up * .72f :
             controller.transform.TransformPoint(controller.center);

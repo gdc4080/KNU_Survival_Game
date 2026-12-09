@@ -129,6 +129,43 @@ namespace Stage01
                 cycle = walk[walk.clip.name];
             }
         }
+        [SerializeField] float crawlerWalkLift;
+        float pounceAge = -1;
+        Vector3 pounceDirection;
+        internal void SetPouncePose(float age, Vector3 direction)
+        {
+            pounceAge = age;
+            pounceDirection = direction;
+        }
+
+        void ApplyPouncePose()
+        {
+            if (cycle != null) cycle.speed = 0;
+            var hips = attackBones["Hips"];
+            foreach (var entry in attackBones) baseRotations[entry.Key] = entry.Value.localRotation;
+            hipBase = hips.localPosition;
+            attackPoseApplied = true;
+            visual.rotation = Quaternion.RotateTowards(visual.rotation,Quaternion.LookRotation(pounceDirection),720f*Time.deltaTime);
+            float coil = Phase(pounceAge,0,.32f)*(1-Phase(pounceAge,.36f,.46f));
+            float reach = Phase(pounceAge,.34f,.47f)*(1-Phase(pounceAge,.72f,.90f));
+            float brace = Phase(pounceAge,.72f,.84f)*(1-Phase(pounceAge,.85f,1.12f));
+            Vector3 right = visual.right;
+            hips.position += Vector3.down * (.16f*coil+.13f*brace) + visual.forward*(.15f*reach-.08f*coil);
+            TurnBone("Spine",right,18*coil-14*reach+12*brace);
+            TurnBone("Head",right,-12*coil+8*brace);
+            foreach (var side in new[]{"L","R"})
+            {
+                TurnBone(side+"Thigh",right,-35*coil+32*reach-26*brace);
+                TurnBone(side+"Shin",right,47*coil-25*reach+30*brace);
+                var arm = attackBones[side+"Arm"];
+                var elbow = attackBones[side+"Forearm"];
+                float outward = Mathf.Sign(Vector3.Dot(arm.position - hips.position, right));
+                Vector3 direction = (right * outward + visual.forward * .38f + Vector3.up * .12f).normalized;
+                arm.rotation = Quaternion.Slerp(arm.rotation,Quaternion.FromToRotation(elbow.position-arm.position,direction)*arm.rotation,reach);
+                TurnBone(side+"Forearm",right,32*coil-16*reach+30*brace);
+            }
+        }
+
         void LateUpdate()
         {
             if (dying || !agent || !visual) return;
@@ -143,6 +180,7 @@ namespace Stage01
                 return;
             }
             if (!agent.enabled) return;
+            if (pounceAge >= 0) { ApplyPouncePose(); return; }
             if (attacking)
             {
                 if (cycle != null) cycle.speed = Mathf.Clamp(agent.velocity.magnitude / 1.7f, 0f, 1.6f);
@@ -157,6 +195,28 @@ namespace Stage01
             if (cycle != null) cycle.speed = speed < .06f ? 0 : Mathf.Clamp(speed / 1.7f, .35f, 1.8f);
             if (speed > .06f)
                 visual.rotation = Quaternion.Slerp(visual.rotation, Quaternion.LookRotation(velocity), 1 - Mathf.Exp(-9 * Time.deltaTime));
+            if (crawlerWalkLift > 0 && speed > .06f)
+            {
+                var pelvis = attackBones["Hips"];
+                foreach (var entry in attackBones) baseRotations[entry.Key] = entry.Value.localRotation;
+                hipBase = pelvis.localPosition;
+                attackPoseApplied = true;
+                Vector3 rise = Vector3.up * (crawlerWalkLift * Mathf.Clamp01(speed / 1.5f));
+                pelvis.position += rise;
+                ExtendWalkingLimb("LArm","LForearm",rise);
+                ExtendWalkingLimb("RArm","RForearm",rise);
+                ExtendWalkingLimb("LThigh","LShin",rise);
+                ExtendWalkingLimb("RThigh","RShin",rise);
+                TurnBone("Spine",visual.right,-7f * Mathf.Clamp01(speed / 1.5f));
+            }
+        }
+
+        void ExtendWalkingLimb(string upperName, string lowerName, Vector3 rise)
+        {
+            var upper = attackBones[upperName];
+            var lower = attackBones[lowerName];
+            Vector3 tip = tips[lowerName];
+            PoseLimb(upper, lower, tip, lower.TransformPoint(tip) - rise, lower.position-upper.position, 1f);
         }
 
         void Update() { RestoreAttackPose(); }

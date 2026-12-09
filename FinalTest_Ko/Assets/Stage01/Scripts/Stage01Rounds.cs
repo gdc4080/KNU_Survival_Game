@@ -31,7 +31,8 @@ namespace Stage01
             if (Stage01Menu.BlocksGameplay || keys == null || !player || player.Health <= 0) return;
             int jump = keys.digit8Key.wasPressedThisFrame || keys.numpad8Key.wasPressedThisFrame ? 1 :
                 keys.digit9Key.wasPressedThisFrame || keys.numpad9Key.wasPressedThisFrame ? 2 :
-                keys.digit0Key.wasPressedThisFrame || keys.numpad0Key.wasPressedThisFrame ? 3 : 0;
+                keys.digit0Key.wasPressedThisFrame || keys.numpad0Key.wasPressedThisFrame ? 3 :
+                keys.minusKey.wasPressedThisFrame || keys.numpadMinusKey.wasPressedThisFrame ? 4 : 0;
             bool clear = keys.pKey.wasPressedThisFrame && currentRound != 0;
             if (jump == 0 && !clear) return;
 

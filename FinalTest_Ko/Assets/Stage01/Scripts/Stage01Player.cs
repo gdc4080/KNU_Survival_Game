@@ -42,12 +42,13 @@ namespace Stage01
             }
             else heartbeat.Stop();
         }
-        public void TakeContactDamage()
+        public void TakeContactDamage() => TakeContactDamage(1);
+        internal void TakeContactDamage(int damage)
         {
             if (Health == 0 || Stage01Menu.BlocksGameplay) return;
             lastHit = Time.time;
             nextHeal = lastHit + 5f;
-            Health--;
+            Health = Mathf.Max(0, Health - damage);
             recoverySound.Stop();
             hitImpact.ignoreListenerPause = Health == 0;
             hitImpact.PlayOneShot(hurtSound);
