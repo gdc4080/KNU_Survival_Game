@@ -16,13 +16,44 @@ namespace Stage01
         readonly List<Stage01BoxEnemy> enemies = new();
         Camera finaleCamera;
         int currentRound;
+        Stage01TurretInventory inventory;
+        Stage01TurretInventory.Checkpoint startingSupplies;
+        static (int round, Stage01TurretInventory.Checkpoint supplies)? retry;
 
-        void Start()
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetRetry() => retry = null;
+
+        internal void QueueRestart(bool current)
+        {
+            retry = null;
+            if (current && currentRound > 0) retry = (currentRound, startingSupplies);
+        }
+
+        void BeginRound(int round)
+        {
+            currentRound = round;
+            startingSupplies = inventory.CaptureCheckpoint();
+            player.SetRoundWeapons(round);
+        }
+
+        IEnumerator Start()
         {
             player = FindAnyObjectByType<Stage01Player>();
             doors = FindObjectsByType<Stage01WindowWave>();
             shutters = FindObjectsByType<Stage01RollerDoor>(FindObjectsInactive.Include);
-            StartCoroutine(Run(1, false));
+            inventory = player.GetComponent<Stage01TurretInventory>();
+            var saved = retry;
+            retry = null;
+            int first = 1;
+            if (saved.HasValue)
+            {
+                first = saved.Value.round;
+                inventory.RestoreCheckpoint(saved.Value.supplies);
+                if (first == 4)
+                    foreach (var shutter in shutters) shutter.SetRoundOpening(1f);
+            }
+            while (Stage01Menu.BlocksGameplay) yield return null;
+            StartCoroutine(Run(first, false));
         }
 
         void Update()
@@ -46,8 +77,6 @@ namespace Stage01
                 if (enemy) enemy.ApplyDamage(int.MaxValue, Vector3.zero);
             enemies.Clear();
             int next = jump != 0 ? jump : currentRound + 1;
-            if (jump == 0 && currentRound <= PreparationSeconds.Length)
-                player.GetComponent<Stage01TurretInventory>()?.GrantTurret();
             foreach (var shutter in shutters) shutter.SetRoundOpening(next >= 3 ? 1f : 0f);
             if (next <= 4) StartCoroutine(Run(next, jump != 0));
             else Complete();
@@ -57,6 +86,7 @@ namespace Stage01
         {
             currentRound = 0;
             foreach (var door in doors) door.CompleteRounds();
+            player.GetComponent<Stage01Menu>().ShowVictory();
         }
 
         IEnumerator Run(int first, bool skipPreparation)
@@ -64,7 +94,7 @@ namespace Stage01
             var waves = new List<Coroutine>();
             for (int round = first; round <= PreparationSeconds.Length; round++)
             {
-                currentRound = round;
+                BeginRound(round);
                 float start = Time.time;
                 float deadline = start + (skipPreparation ? 0f : PreparationSeconds[round - 1]);
                 foreach (var door in doors) door.BeginPreparation(round, deadline);
@@ -96,10 +126,9 @@ namespace Stage01
                 while (enemies.Exists(enemy => enemy && enemy.GetComponent<BoxCollider>().enabled))
                     yield return null;
                 if (!player || player.Health <= 0) yield break;
-                player.GetComponent<Stage01TurretInventory>()?.GrantTurret();
             }
             if (!player || player.Health <= 0) yield break;
-            currentRound = 4;
+            BeginRound(4);
             enemies.Clear();
             yield return Stage01CrawlerFinale.Play(doors, player, enemies, camera => finaleCamera = camera);
             if (player && player.Health > 0) Complete();

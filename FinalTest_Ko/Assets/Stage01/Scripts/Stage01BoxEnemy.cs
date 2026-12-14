@@ -25,9 +25,10 @@ namespace Stage01
         const float StrikeReach = 2.38f;
         const float SwingSpeedFraction = .68f;
         NavMeshAgent agent;
-        float nextPath, strideDistance;
+        float nextPath, strideDistance, playerStopDistance;
+        float TurretStopDistance => canPounce ? 1.98f : 1.35f;
         AudioSource voice, footsteps;
-        AudioClip moanLow, moanRasp, roar, deathGroan;
+        AudioClip moanLow, moanRasp, roar, deathGroan, strain;
         float nextMoan;
         AudioClip leftStep, rightStep, lunge;
         bool leftFoot;
@@ -38,6 +39,7 @@ namespace Stage01
             if (player) controller = player.GetComponent<CharacterController>();
             hull = GetComponent<BoxCollider>();
             agent = GetComponent<NavMeshAgent>();
+            if (agent) playerStopDistance = agent.stoppingDistance;
             if (agent && player) agent.speed = ChaseSpeed;
             motion = GetComponent<Stage01ZombieMotion>();
             voice = gameObject.AddComponent<AudioSource>();
@@ -56,12 +58,21 @@ namespace Stage01
             moanLow = Resources.Load<AudioClip>("ZombieMoanLow");
             moanRasp = Resources.Load<AudioClip>("ZombieMoanRasp");
             roar = Resources.Load<AudioClip>("ZombieRoar");
+            strain = Resources.Load<AudioClip>("ZombieStrain");
             deathGroan = Resources.Load<AudioClip>("ZombieDeath");
             nextMoan = Time.time + Random.Range(.8f, 4.2f);
             leftStep = Resources.Load<AudioClip>("ZombieShuffle1");
             rightStep = Resources.Load<AudioClip>("ZombieShuffle2");
             lunge = Resources.Load<AudioClip>("ZombieLunge");
             strideDistance = Random.Range(0f, 1.2f);
+        }
+
+        internal void StrainAtBoard()
+        {
+            voice.clip = strain;
+            voice.pitch = Random.Range(.92f, 1.01f);
+            voice.volume = .32f;
+            voice.Play();
         }
 
         void Update()
@@ -76,7 +87,6 @@ namespace Stage01
                 return;
             }
             if (pouncing) { AdvancePounce(); return; }
-            agent.isStopped = false;
             if (!ReferenceEquals(turret, null) && (!turret || !turret.isActiveAndEnabled))
             {
                 ReleaseTurret();
@@ -85,8 +95,10 @@ namespace Stage01
                 if (motion) motion.EndAttack();
                 nextPath = 0;
             }
-            if (canPounce && !attacking && !turret && Time.time >= nextPounce && TryPounce()) return;
             TrackTarget();
+            agent.isStopped = turret && HoldTurretRange();
+            if (canPounce && !attacking && !turret && Time.time >= nextPounce && TryPounce()) return;
+
             if (attacking)
             {
                 float elapsed = Time.time - attackStarted;
@@ -109,7 +121,7 @@ namespace Stage01
                 }
                 return;
             }
-            if (InAttackRange(SwingStartRange) && ClearStrike())
+            if (InAttackRange(turret ? TurretStopDistance + .18f : SwingStartRange) && ClearStrike())
             {
                 if (Time.time >= nextAttack)
                 {
@@ -211,13 +223,14 @@ namespace Stage01
             nextPath = 0;
         }
         Stage01Turret turret;
-        Vector3 AimPoint => turret ? turret.transform.position + Vector3.up * .72f :
+        Vector3 AimPoint => turret ? turret.transform.TransformPoint(Vector3.up * Stage01Turret.PivotHeight) :
             controller.transform.TransformPoint(controller.center);
 
         void ReleaseTurret()
         {
             if (turret) turret.Pursuers--;
             turret = null;
+            if (agent) agent.stoppingDistance = playerStopDistance;
         }
 
         void OnDisable() => ReleaseTurret();
@@ -233,12 +246,19 @@ namespace Stage01
                     if (deployed.Pursuers >= 2 || (deployed.transform.position - transform.position).sqrMagnitude > 225f) continue;
                     var path = new NavMeshPath();
                     if (!agent.CalculatePath(deployed.transform.position, path) || path.status != NavMeshPathStatus.PathComplete) continue;
+                    agent.stoppingDistance = .05f;
                     turret = deployed;
                     turret.Pursuers++;
                     break;
                 }
             }
             Vector3 destination = turret ? turret.transform.position : player.transform.position;
+            if (turret)
+            {
+                Vector3 approach = Vector3.ProjectOnPlane(transform.position - destination, Vector3.up);
+                if (!agent.Raycast(destination, out _))
+                    destination += approach.normalized * TurretStopDistance;
+            }
             if (NavMesh.SamplePosition(destination, out var target, 2f, agent.areaMask))
                 agent.SetDestination(target.position);
         }
@@ -271,9 +291,22 @@ namespace Stage01
             else Destroy(gameObject);
         }
 
+        bool HoldTurretRange()
+        {
+            if (!InAttackRange(TurretStopDistance + .08f) || !ClearStrike()) return false;
+            Vector3 away = Vector3.ProjectOnPlane(transform.position - turret.transform.position, Vector3.up);
+            float correction = TurretStopDistance - away.magnitude;
+            if (correction > .001f)
+            {
+                Vector3 direction = away.sqrMagnitude > .0001f ? away.normalized : -transform.forward;
+                agent.Move(direction * correction);
+            }
+            return true;
+        }
+
         bool InAttackRange(float range)
         {
-            if (!controller || !controller.enabled || !player || player.Health == 0) return false;
+            if (!turret && (!controller || !controller.enabled || !player || player.Health == 0)) return false;
             Vector3 center = AimPoint;
             Vector3 delta = center - transform.position;
             return Mathf.Abs(delta.y) < 1.2f && new Vector2(delta.x, delta.z).sqrMagnitude <= range * range;

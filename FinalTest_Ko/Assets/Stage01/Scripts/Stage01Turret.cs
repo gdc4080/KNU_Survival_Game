@@ -7,6 +7,7 @@ namespace Stage01
         internal static readonly System.Collections.Generic.List<Stage01Turret> Deployed = new();
         internal int Pursuers { get; set; }
         int durability = 5;
+        internal int Durability => durability;
 
         internal void TakeStrike(int damage = 1)
         {
@@ -36,6 +37,7 @@ namespace Stage01
         Transform laserDot;
         const float LaserRange = 15f;
 
+        internal const float PivotHeight = .977f;
         internal void BuildFrame(Stage01Sidearm rifle)
         {
             interval = rifle.shotInterval * 4f;
@@ -46,23 +48,36 @@ namespace Stage01
             olive.color = new Color(.34f,.35f,.23f);
             for (int i = 0; i < 3; i++)
             {
-                var leg = Part("Outrigger", transform, Vector3.zero, new Vector3(.13f,.14f,.55f), iron);
                 var yaw = Quaternion.Euler(0,120*i,0);
-                leg.localPosition = yaw * new Vector3(0,.16f,.22f);
-                leg.localRotation = yaw * Quaternion.Euler(24,0,0);
+                var foot = Part("Foot",transform,yaw * new Vector3(0,.045f,.46f),
+                    new Vector3(.19f,.09f,.21f),iron);
+                foot.localRotation = yaw;
+                var leg = Part("Outrigger",transform,yaw * new Vector3(0,.205f,.255f),
+                    new Vector3(.13f,.13f,.54f),olive);
+                leg.localRotation = yaw * Quaternion.Euler(34,0,0);
             }
-            Part("Pedestal", transform, Vector3.up*.36f,new Vector3(.23f,.50f,.23f),iron);
+            Part("Tripod hub",transform,Vector3.up*.34f,new Vector3(.36f,.16f,.36f),iron);
+            Part("Mast sleeve",transform,Vector3.up*.51f,new Vector3(.25f,.30f,.25f),olive);
+            Part("Lock collar",transform,Vector3.up*.635f,new Vector3(.29f,.075f,.29f),iron);
+            Part("Lift column",transform,Vector3.up*.745f,new Vector3(.175f,.22f,.175f),iron);
+            Part("Turntable",transform,Vector3.up*.835f,new Vector3(.32f,.075f,.32f),olive);
             head = new GameObject("Swivel").transform;
             head.SetParent(transform,false);
-            head.localPosition = Vector3.up*.72f;
+            head.localPosition = Vector3.up * PivotHeight;
             Part("Receiver",head,Vector3.zero,new Vector3(.36f,.27f,.52f),olive);
             Part("Feed box",head,new Vector3(-.23f,-.035f,0),new Vector3(.15f,.22f,.29f),iron);
             Part("Barrel shroud",head,Vector3.forward*.30f,new Vector3(.17f,.17f,.31f),iron);
+            laserMaterial = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
+            laserMaterial.SetColor("_BaseColor", new Color(1.8f,.009f,.012f));
+            Part("Laser clamp", head, new Vector3(.10f,.015f,.32f), new Vector3(.19f,.07f,.08f), iron);
+            Part("Laser housing", head, new Vector3(.17f,.015f,.34f), new Vector3(.10f,.10f,.23f), olive);
+            Part("Laser aperture", head, new Vector3(.17f,.015f,.46f), new Vector3(.035f,.035f,.012f), laserMaterial);
             barrel = Part("Muzzle",head,Vector3.forward*.51f,new Vector3(.10f,.10f,.22f),iron);
         }
 
-        internal void Activate(Stage01Sidearm rifle)
+        internal void Activate(Stage01Sidearm rifle, int initialDurability = 5)
         {
+            durability = initialDurability;
             BuildLaser();
             shotTrace = gameObject.AddComponent<LineRenderer>();
             shotMaterial = new Material(laserMaterial);
@@ -83,12 +98,6 @@ namespace Stage01
 
         void BuildLaser()
         {
-            Part("Laser clamp", head, new Vector3(.10f,.015f,.32f), new Vector3(.19f,.07f,.08f), iron);
-            Part("Laser housing", head, new Vector3(.17f,.015f,.34f), new Vector3(.10f,.10f,.23f), olive);
-            laserMaterial = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
-            laserMaterial.SetColor("_BaseColor", new Color(1.8f,.009f,.012f));
-            Part("Laser aperture", head, new Vector3(.17f,.015f,.46f), new Vector3(.035f,.035f,.012f), laserMaterial);
-
             laser = new GameObject("Red aiming laser").AddComponent<LineRenderer>();
             laser.transform.SetParent(head, false);
             laser.transform.localPosition = new Vector3(.17f,.015f,.47f);

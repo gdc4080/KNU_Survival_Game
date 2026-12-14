@@ -10,8 +10,60 @@ namespace Stage01
         Font hintFont;
         Stage01Sidearm rifle;
         enum Phase { Packed, Preview, Building, Suspended }
-        int stock = 1;
-        internal void GrantTurret() => stock++;
+        const int RequiredBoards = 8, Capacity = 2;
+        internal sealed class Checkpoint
+        {
+            internal int stock, boards;
+            internal readonly System.Collections.Generic.List<(Pose pose, int health)> deployed = new();
+            internal Pose? construction;
+            internal float progress;
+        }
+
+        internal Checkpoint CaptureCheckpoint()
+        {
+            var result = new Checkpoint { stock = stock, boards = completedBoards };
+            foreach (var turret in Stage01Turret.Deployed)
+                if (turret && turret.gameObject.scene == gameObject.scene)
+                    result.deployed.Add((new Pose(turret.transform.position, turret.transform.rotation), turret.Durability));
+            if (frame && (Installing || phase == Phase.Suspended))
+            {
+                result.construction = new Pose(frame.transform.position, frame.transform.rotation);
+                result.progress = elapsed;
+            }
+            return result;
+        }
+
+        internal void RestoreCheckpoint(Checkpoint saved)
+        {
+            stock = saved.stock;
+            completedBoards = saved.boards;
+            foreach (var entry in saved.deployed)
+            {
+                var turret = new GameObject("Sentry emplacement").AddComponent<Stage01Turret>();
+                turret.transform.SetPositionAndRotation(entry.pose.position, entry.pose.rotation);
+                turret.BuildFrame(rifle);
+                turret.Activate(rifle, entry.health);
+            }
+            if (saved.construction.HasValue)
+            {
+                BeginPreview();
+                var pose = saved.construction.Value;
+                frame.transform.SetPositionAndRotation(pose.position, pose.rotation);
+                elapsed = saved.progress;
+                phase = Phase.Suspended;
+                Assemble();
+            }
+        }
+        int stock = 1, completedBoards;
+        internal void RecordReinforcement()
+        {
+            if (stock >= Capacity) return;
+            if (++completedBoards == RequiredBoards)
+            {
+                stock++;
+                completedBoards = 0;
+            }
+        }
         Phase phase;
         const float Duration = 5f;
         float elapsed;
@@ -38,7 +90,7 @@ namespace Stage01
 
         bool ClearSite(Vector3 p)
         {
-            return !Physics.CheckBox(p + baseRotation * Vector3.up * .65f, new Vector3(.38f,.43f,.38f),
+            return !Physics.CheckBox(p + baseRotation * Vector3.up * .70f, new Vector3(.38f,.48f,.38f),
                 baseRotation, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
         }
 
@@ -48,7 +100,7 @@ namespace Stage01
         bool CanSeeSite(Vector3 point)
         {
             Vector3 eye = player.viewCamera.transform.position;
-            Vector3 sight = point + Vector3.up * .6f - eye;
+            Vector3 sight = point + Vector3.up * Stage01Turret.PivotHeight - eye;
             foreach (var hit in Physics.RaycastAll(eye, sight.normalized, sight.magnitude,
                 Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
                 if (!hit.transform.IsChildOf(transform)) return false;
@@ -138,7 +190,7 @@ namespace Stage01
                 var part = parts[i];
                 part.enabled = t > 0;
                 part.transform.localScale = scales[i] * Mathf.Lerp(.55f,1,t);
-                part.transform.localPosition = positions[i] + Vector3.up * (.22f * (1-t));
+                part.transform.localPosition = positions[i] + Vector3.up * ((i < 6 ? .06f : .14f) * (1-t));
             }
         }
 
@@ -191,10 +243,12 @@ namespace Stage01
                 GUI.color = previous;
             }
             float y = Screen.height - 100;
-            for (int i = 0; i < 3; i++)
-                GUI.Box(new Rect(24 + 55*i, y, 52, 52), "");
+            for (int slot = 0; slot < Capacity; slot++)
+                GUI.Box(new Rect(24 + 56*slot, y, 52, 52), "");
             string hint = phase switch
             {
+                Phase.Packed when stock == 0 => $"포탑 획득   ·   보강판 {completedBoards}/{RequiredBoards}",
+                Phase.Packed when stock < Capacity => $"F   포탑 배치   ·   다음 포탑 {completedBoards}/{RequiredBoards}",
                 Phase.Packed when stock > 0 => "F   포탑 배치",
                 Phase.Preview => (valid ? "좌클릭   설치" : "설치할 바닥을 선택하세요") + "     우클릭   취소",
                 Phase.Building => $"설치 중   {Duration-elapsed:0.0}초     우클릭   중단",
@@ -213,10 +267,11 @@ namespace Stage01
             // Side profile of the tripod and receiver in the occupied slot.
             var tint = GUI.color;
             GUI.color = new Color(.84f,.78f,.56f);
-            foreach (var part in icon)
-                GUI.DrawTexture(new Rect(24+part.x, y+part.y, part.width, part.height), Texture2D.whiteTexture);
+            for (int slot = 0; slot < stock; slot++)
+                foreach (var part in icon)
+                    GUI.DrawTexture(new Rect(24+56*slot+part.x, y+part.y, part.width, part.height), Texture2D.whiteTexture);
             GUI.color = tint;
-            GUI.Label(new Rect(55,y+31,24,20),stock.ToString());
+
         }
 
         void OnDestroy() { if (hintFont) Destroy(hintFont); }

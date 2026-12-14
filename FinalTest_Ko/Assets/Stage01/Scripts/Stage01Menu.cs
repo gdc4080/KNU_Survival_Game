@@ -13,15 +13,20 @@ namespace Stage01
     [DefaultExecutionOrder(-80)]
     public sealed class Stage01Menu : MonoBehaviour
     {
-        enum Page { Playing, Pause, Controls, Falling, GameOver, Restarting }
-        Page page;
+        enum Page { Playing, Title, Pause, Controls, Falling, GameOver, Victory, Restarting }
+        Page page, controlsOrigin;
         static Stage01Menu active;
         internal static bool BlocksGameplay => active && active.page != Page.Playing;
         static readonly Color Brass = new Color(.92f,.73f,.39f);
         Stage01Player player;
         Canvas canvas;
         Font font;
-        GameObject pause, controls, gameOver;
+        ScrollRect controlsScroll;
+        GameObject title, pause, controls, gameOver, victory;
+        static bool restarting;
+        Volume titleBlur;
+        bool previousPostProcessing;
+        LayerMask previousVolumeMask;
         Volume deathVolume;
         AudioSource deathImpact;
         float savedTime, elapsed;
@@ -41,6 +46,48 @@ namespace Stage01
             deathImpact.clip = Resources.Load<AudioClip>("DeathImpact");
         }
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetSession() => restarting = false;
+
+        void Start()
+        {
+            if (restarting)
+            {
+                restarting = false;
+                return;
+            }
+            Freeze();
+            player.SetTitleView(true);
+            var cameraData = player.viewCamera.GetUniversalAdditionalCameraData();
+            previousPostProcessing = cameraData.renderPostProcessing;
+            previousVolumeMask = cameraData.volumeLayerMask;
+            cameraData.renderPostProcessing = true;
+            var backdrop = new GameObject("Title background blur");
+            backdrop.transform.SetParent(transform,false);
+            cameraData.volumeLayerMask |= 1 << backdrop.layer;
+            titleBlur = backdrop.AddComponent<Volume>();
+            titleBlur.isGlobal = true;
+            titleBlur.priority = 1000;
+            var blur = titleBlur.profile.Add<DepthOfField>();
+            blur.mode.Override(DepthOfFieldMode.Gaussian);
+            blur.gaussianStart.Override(.1f);
+            blur.gaussianEnd.Override(3f);
+            blur.gaussianMaxRadius.Override(.95f);
+            blur.highQualitySampling.Override(true);
+            Show(Page.Title);
+        }
+
+        void StartGame()
+        {
+            if (page != Page.Title) return;
+            titleBlur.enabled = false;
+            var cameraData = player.viewCamera.GetUniversalAdditionalCameraData();
+            cameraData.renderPostProcessing = previousPostProcessing;
+            cameraData.volumeLayerMask = previousVolumeMask;
+            player.SetTitleView(false);
+            Resume();
+        }
+
         void Update()
         {
             if (!player) return;
@@ -49,7 +96,7 @@ namespace Stage01
             switch (page)
             {
                 case Page.Playing: Freeze(); Show(Page.Pause); break;
-                case Page.Controls: Show(Page.Pause); break;
+                case Page.Controls: Show(controlsOrigin); break;
                 case Page.Pause: Resume(); break;
             }
         }
@@ -112,6 +159,13 @@ namespace Stage01
             blur.highQualitySampling.Override(true);
         }
 
+        internal void ShowVictory()
+        {
+            if (page != Page.Playing || player.Health <= 0) return;
+            Freeze();
+            Show(Page.Victory);
+        }
+
         void Fall()
         {
             elapsed += Time.unscaledDeltaTime;
@@ -124,14 +178,24 @@ namespace Stage01
             if (t >= 1) Show(Page.GameOver);
         }
 
+        void OpenControls()
+        {
+            controlsOrigin = page;
+            Show(Page.Controls);
+            controlsScroll.StopMovement();
+            controlsScroll.verticalNormalizedPosition = 1f;
+        }
+
         void Show(Page next)
         {
             if (!canvas) Build();
             page = next;
             canvas.enabled = next != Page.Playing;
+            title.SetActive(next == Page.Title);
             pause.SetActive(next == Page.Pause);
             controls.SetActive(next == Page.Controls);
             gameOver.SetActive(next == Page.GameOver);
+            victory.SetActive(next == Page.Victory);
         }
 
         void Build()
@@ -152,21 +216,105 @@ namespace Stage01
             scaler.referenceResolution = new Vector2(1280,720);
             scaler.matchWidthOrHeight = .5f;
 
+            title = Panel("Title",.42f);
+            Label(title,"서바이벌게임",76,132);
+            Action(title,"게임시작",19,StartGame);
+            Action(title,"조작법",-49,OpenControls);
+            Action(title,"게임종료",-117,Quit);
             pause = Panel("Pause",.78f);
             Label(pause,"일시정지",68,130);
             Action(pause,"계속하기",30,Resume);
-            Action(pause,"조작법",-38,()=>Show(Page.Controls));
+            Action(pause,"조작법",-38,OpenControls);
             Action(pause,"게임 종료",-106,Quit);
             controls = Panel("Controls",.88f);
             Label(controls,"조작법",55,184);
-            Label(controls,"WASD   이동       Shift   달리기       Space   점프",28,86);
-            Label(controls,"마우스 왼쪽   발사       R   재장전       1 / 2 / 3   무기 선택",26,27);
-            Label(controls,"L   손전등       F   포탑 배치 / 재개       E 길게   문 보강",26,-32);
-            Action(controls,"돌아가기",-141,()=>Show(Page.Pause));
+            BuildControlsList();
+            Action(controls,"돌아가기",-202,()=>Show(controlsOrigin));
             gameOver = Panel("Game over",.46f);
             Label(gameOver,"게임오버",90,90);
-            Action(gameOver,"재시작하기",-30,Restart);
-            Action(gameOver,"게임 종료",-98,Quit);
+            Action(gameOver,"현재 라운드부터 재시작",-30,()=>Restart(true));
+            Action(gameOver,"처음부터",-98,()=>Restart(false));
+            Action(gameOver,"조작법",-166,OpenControls);
+            Action(gameOver,"게임 종료",-234,Quit);
+            victory = Panel("Victory",.70f);
+            Label(victory,"게임 클리어!!",82,90);
+            Action(victory,"재시작",-30,()=>Restart(false));
+            Action(victory,"조작법",-98,OpenControls);
+            Action(victory,"게임 종료",-166,Quit);
+            CenterContents(gameOver);
+            CenterContents(victory);
+        }
+
+        void BuildControlsList()
+        {
+            var viewport = new GameObject("Controls viewport",typeof(Image),typeof(RectMask2D),typeof(ScrollRect));
+            var rect = (RectTransform)viewport.transform;
+            Place(rect,controls.transform,0,276,-17);
+            rect.anchorMin = new Vector2(.24f,.5f);
+            rect.anchorMax = new Vector2(.76f,.5f);
+            viewport.GetComponent<Image>().color = new Color(.09f,.11f,.11f,.95f);
+            controlsScroll = viewport.GetComponent<ScrollRect>();
+            controlsScroll.viewport = rect;
+            controlsScroll.horizontal = false;
+            controlsScroll.movementType = ScrollRect.MovementType.Clamped;
+            controlsScroll.scrollSensitivity = 30;
+
+            (string action,string key)[] bindings = {
+                ("이동","W / A / S / D"), ("달리기","Shift"), ("점프","Space"),
+                ("발사","마우스 왼쪽"), ("재장전","R"), ("무기 선택","1 / 2 / 3"),
+                ("손전등","L"), ("포탑 배치 / 설치 재개","F"), ("포탑 설치 확정","마우스 왼쪽"),
+                ("포탑 설치 취소","마우스 오른쪽"), ("문 보강","E 길게 누르기"), ("일시정지","Esc")
+            };
+            const float rowHeight = 52;
+            var content = new GameObject("Bindings",typeof(RectTransform)).GetComponent<RectTransform>();
+            content.SetParent(rect,false);
+            content.anchorMin = new Vector2(0,1);
+            content.anchorMax = Vector2.one;
+            content.pivot = new Vector2(.5f,1);
+            content.sizeDelta = new Vector2(0,bindings.Length * rowHeight);
+            controlsScroll.content = content;
+            for (int i=0;i<bindings.Length;i++)
+            {
+                float y = -(i+.5f)*rowHeight;
+                var action = Label(content.gameObject,bindings[i].action,24,0);
+                var key = Label(content.gameObject,bindings[i].key,24,0);
+                SetCell(action,0,.57f,y,TextAnchor.MiddleLeft);
+                SetCell(key,.57f,1,y,TextAnchor.MiddleRight);
+                key.color = Brass;
+                var line = new GameObject("Divider",typeof(Image)).GetComponent<Image>();
+                line.transform.SetParent(content,false);
+                line.rectTransform.anchorMin = new Vector2(0,1);
+                line.rectTransform.anchorMax = Vector2.one;
+                line.rectTransform.sizeDelta = new Vector2(-32,3);
+                line.rectTransform.anchoredPosition = new Vector2(0,-(i+1)*rowHeight+1.5f);
+                line.color = new Color(.72f,.72f,.65f,.75f);
+                line.raycastTarget = false;
+            }
+        }
+
+        static void SetCell(Text cell,float left,float right,float y,TextAnchor alignment)
+        {
+            var rect = cell.rectTransform;
+            rect.anchorMin = new Vector2(left,1);
+            rect.anchorMax = new Vector2(right,1);
+            rect.sizeDelta = new Vector2(-32,50);
+            rect.anchoredPosition = new Vector2(0,y);
+            cell.alignment = alignment;
+            cell.resizeTextForBestFit = true;
+            cell.resizeTextMinSize = 14;
+            cell.resizeTextMaxSize = 24;
+        }
+
+        static void CenterContents(GameObject panel)
+        {
+            float bottom = float.PositiveInfinity, top = float.NegativeInfinity;
+            foreach (RectTransform item in panel.transform)
+            {
+                bottom = Mathf.Min(bottom, item.anchoredPosition.y + item.rect.yMin);
+                top = Mathf.Max(top, item.anchoredPosition.y + item.rect.yMax);
+            }
+            Vector2 offset = Vector2.down * ((bottom + top) * .5f);
+            foreach (RectTransform item in panel.transform) item.anchoredPosition += offset;
         }
 
         GameObject Panel(string name,float opacity)
@@ -177,7 +325,7 @@ namespace Stage01
             r.anchorMin = Vector2.zero; r.anchorMax = Vector2.one; r.sizeDelta = Vector2.zero;
             bg.color = new Color(.027f,.034f,.035f,opacity);
             var accent = new GameObject("Accent",typeof(Image)).GetComponent<Image>();
-            Place(accent.rectTransform,bg.transform,60,3,name=="Controls"?135:name=="Pause"?82:23);
+            Place(accent.rectTransform,bg.transform,60,3,name=="Controls"?135:name=="Title"?73:name=="Pause"?82:23);
             accent.color = Brass;
             return bg.gameObject;
         }
@@ -215,9 +363,11 @@ namespace Stage01
             button.onClick.AddListener(callback);
         }
 
-        void Restart()
+        void Restart(bool currentRound)
         {
-            if (page != Page.GameOver) return;
+            if (page != Page.GameOver && page != Page.Victory) return;
+            FindAnyObjectByType<Stage01Rounds>().QueueRestart(currentRound);
+            restarting = true;
             page = Page.Restarting;
             StartCoroutine(ReloadSilently());
         }
@@ -269,6 +419,7 @@ namespace Stage01
                 if (page != Page.Playing && page != Page.Restarting) { Time.timeScale = savedTime; AudioListener.pause = savedAudio; }
                 active = null;
             }
+            if (titleBlur && titleBlur.HasInstantiatedProfile()) Destroy(titleBlur.profile);
             if (font) Destroy(font);
             if (deathVolume && deathVolume.HasInstantiatedProfile()) Destroy(deathVolume.profile);
         }

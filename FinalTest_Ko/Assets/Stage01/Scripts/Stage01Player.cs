@@ -20,10 +20,15 @@ namespace Stage01
         [Range(0, 1)] public float lateralBobRatio = .80f;
         Vector3 eyeRest, bobOffset;
         float stridePhase;
+        AudioSource footsteps;
+        readonly AudioClip[] walkSteps = new AudioClip[3];
+        readonly AudioClip[] runSteps = new AudioClip[3];
+        int stepIndex;
         float weaponStride;
         Vector3 spawn;
         Light flashlight;
         Stage01Sidearm pistol, rifle, shotgun, sidearm;
+        int weaponTier = 1;
         bool waitForRelease = true;
         bool sprintCancelled, queuedShot;
         float sprintPose;
@@ -66,6 +71,14 @@ namespace Stage01
         {
             menu = gameObject.AddComponent<Stage01Menu>();
             menu.Initialize(this);
+            footsteps = gameObject.AddComponent<AudioSource>();
+            footsteps.playOnAwake = false;
+            footsteps.spatialBlend = 0;
+            for (int i = 0; i < walkSteps.Length; i++)
+            {
+                walkSteps[i] = Resources.Load<AudioClip>($"PlayerWalk{i + 1}");
+                runSteps[i] = Resources.Load<AudioClip>($"PlayerRun{i + 1}");
+            }
             heartbeat = gameObject.AddComponent<AudioSource>();
             heartbeat.playOnAwake = false;
             heartbeat.loop = true;
@@ -87,17 +100,32 @@ namespace Stage01
             foreach (var gun in GetComponentsInChildren<Stage01Sidearm>())
                 if (gun.shotgun) shotgun = gun; else if (gun.automatic) rifle = gun;
             foreach (var gun in GetComponentsInChildren<Stage01Sidearm>()) gun.Equip(false);
-            SelectWeapon(rifle ? rifle : pistol);
+            SelectWeapon(pistol);
             if (rifle)
             {
                 turretInventory = gameObject.AddComponent<Stage01TurretInventory>();
                 turretInventory.Initialize(this, rifle);
             }
         }
-        void Start() => LockCursor(true);
+        void Start() => LockCursor(!Stage01Menu.BlocksGameplay);
+
+        internal void SetTitleView(bool visible)
+        {
+            if (sidearm) sidearm.weaponPose.gameObject.SetActive(!visible);
+        }
+        internal void SetRoundWeapons(int round)
+        {
+            int tier = Mathf.Clamp(round, 1, 3);
+            if (weaponTier == tier) return;
+            weaponTier = tier;
+            SelectWeapon(tier == 3 ? shotgun : tier == 2 ? rifle : pistol);
+            waitForRelease = true;
+        }
+
         void SelectWeapon(Stage01Sidearm selected)
         {
             if (!selected || selected == sidearm) return;
+            if ((selected == rifle && weaponTier < 2) || (selected == shotgun && weaponTier < 3)) return;
             if (sidearm) sidearm.Equip(false);
             sidearm = selected;
             queuedShot = false;
@@ -251,7 +279,16 @@ namespace Stage01
             float swayTarget = 0f;
             if (controller.isGrounded && input.sqrMagnitude > 0 && travel.sqrMagnitude > .000001f)
             {
-                stridePhase = Mathf.Repeat(stridePhase + travel.magnitude * Mathf.PI / (sprint ? 2.05f : 1.65f), Mathf.PI * 2);
+                float advance = travel.magnitude * Mathf.PI / (sprint ? 2.05f : 1.65f);
+                // The camera reaches its lowest point at three quarters of each step.
+                float nextContact = Mathf.Repeat(.75f * Mathf.PI - stridePhase, Mathf.PI);
+                if (nextContact > 0 && advance >= nextContact)
+                {
+                    var clips = sprint ? runSteps : walkSteps;
+                    footsteps.PlayOneShot(clips[stepIndex], sprint ? .2368f : .1664f);
+                    stepIndex = (stepIndex + 1) % clips.Length;
+                }
+                stridePhase = Mathf.Repeat(stridePhase + advance, Mathf.PI * 2);
                 if (sprint) swayTarget = Mathf.Sin(stridePhase);
                 float amplitude = sprint ? runningBob : walkingBob;
                 target = new Vector3(Mathf.Sin(stridePhase) * lateralBobRatio, Mathf.Sin(2 * stridePhase), 0) * amplitude;

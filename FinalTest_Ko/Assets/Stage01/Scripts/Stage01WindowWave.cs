@@ -28,10 +28,12 @@ namespace Stage01
 
         static bool Alive(Stage01BoxEnemy zombie) => zombie && zombie.GetComponent<BoxCollider>().enabled;
 
-        const float HoldSeconds = .65f, InstallSeconds = .36f;
+        const float ReinforcementSpeed = 1.3f;
+        const float HoldSeconds = .65f / ReinforcementSpeed, InstallSeconds = .36f / ReinforcementSpeed;
         float deadline, hold, installStart;
         bool preparing, nearDoor, installing;
         int installed;
+        Stage01TurretInventory builder;
         Vector3[] mounts;
         Quaternion[] angles;
         Canvas preparationHud;
@@ -39,7 +41,8 @@ namespace Stage01
         Image progressBar;
         Font promptFont;
         AudioSource woodSource;
-        AudioClip creak, crack;
+        AudioClip creak, crack, boardSeat;
+        bool seatPlayed;
 
         void Awake()
         {
@@ -55,6 +58,7 @@ namespace Stage01
             woodSource.spatialBlend = 1f;
             woodSource.minDistance = 2f;
             woodSource.dopplerLevel = 0f;
+            boardSeat = Resources.Load<AudioClip>("BoardSeat");
             creak = Resources.Load<AudioClip>("BoardCreak");
             crack = Resources.Load<AudioClip>("BoardCrack");
             mounts = new Vector3[boards.Length];
@@ -88,24 +92,40 @@ namespace Stage01
                 hold = pressing ? hold + Time.deltaTime : 0;
                 if (hold < HoldSeconds || Time.time + InstallSeconds > deadline) return;
                 hold = 0;
+                builder = player.GetComponent<Stage01TurretInventory>();
                 installing = true;
+                seatPlayed = false;
                 installStart = Time.time;
             }
             float elapsed = Time.time - installStart;
-            float drive = Mathf.Clamp01((elapsed - .14f) / .14f);
-            float settle = Mathf.Clamp01((elapsed - .28f) / .08f);
+            float animationTime = elapsed * ReinforcementSpeed;
+            float drive = Mathf.Clamp01((animationTime - .14f) / .14f);
+            float settle = Mathf.Clamp01((animationTime - .28f) / .08f);
             float gap = Mathf.Lerp(.34f, -.012f, drive * drive) + .012f * settle;
             plank.localPosition = mounts[installed] + Vector3.forward * gap +
                 Vector3.up * (.05f * (1-drive));
             plank.localRotation = angles[installed] * Quaternion.Euler(0, 0, 5f*(1-drive));
             plank.gameObject.SetActive(true);
+            if (drive >= 1f) PlayBoardSeat();
             if (elapsed >= InstallSeconds) FinishInstall();
+        }
+
+        void PlayBoardSeat()
+        {
+            if (seatPlayed) return;
+            seatPlayed = true;
+            woodSource.transform.position = boards[installed].position;
+            woodSource.volume = .52f;
+            woodSource.PlayOneShot(boardSeat, .7f);
         }
 
         void FinishInstall()
         {
             boards[installed].SetLocalPositionAndRotation(mounts[installed], angles[installed]);
+            PlayBoardSeat();
             installed = NextMissingBoard();
+            if (builder) builder.RecordReinforcement();
+            builder = null;
             installing = false;
         }
 
@@ -131,6 +151,8 @@ namespace Stage01
                 if (child.name == "Broken barricade timber") Destroy(child.gameObject);
             for (int i = 0; i < boards.Length; i++)
                 boards[i].SetLocalPositionAndRotation(mounts[i], angles[i]);
+            if (installing) boards[installed].gameObject.SetActive(false);
+            builder = null;
             installing = preparing = victory = false;
             hold = 0;
         }
@@ -367,8 +389,9 @@ namespace Stage01
                 if (!pulling && pull > 0f)
                 {
                     pulling = true;
+                    zombie.StrainAtBoard();
                     woodSource.clip = creak;
-                    woodSource.volume = .54f;
+                    woodSource.volume = .43f;
                     woodSource.Play();
                 }
                 float strain = Stage01ZombieMotion.Phase(t,.42f,.86f);
@@ -384,7 +407,7 @@ namespace Stage01
             if (!Alive(zombie)) { board.SetPositionAndRotation(rest,rotation); yield break; }
             board.gameObject.SetActive(false);
             woodSource.clip = crack;
-            woodSource.volume = .74f;
+            woodSource.volume = .62f;
             woodSource.Play();
             StartCoroutine(Splinter(board,side));
             for (float t=0; t<.22f; t+=Time.deltaTime)
