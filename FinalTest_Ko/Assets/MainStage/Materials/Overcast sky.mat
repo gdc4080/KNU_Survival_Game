@@ -8,11 +8,10 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: Overcast sky
-  m_Shader: {fileID: 106, guid: 0000000000000000f000000000000000, type: 0}
+  m_Shader: {fileID: 4800000, guid: 70320fd0207b48798f97be846857e740, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
-  m_ValidKeywords:
-  - _SUNDISK_HIGH_QUALITY
+  m_ValidKeywords: []
   m_InvalidKeywords: []
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
@@ -26,13 +25,7 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
-    - _AtmosphereThickness: 1.5
-    - _Exposure: 0.82
-    - _SunDisk: 2
-    - _SunSize: 0.015
-    - _SunSizeConvergence: 5
-    m_Colors:
-    - _GroundColor: {r: 0.22, g: 0.25, b: 0.22, a: 1}
-    - _SkyTint: {r: 0.43, g: 0.5, b: 0.53, a: 1}
+    - _Exposure: 1
+    m_Colors: []
   m_BuildTextureStacks: []
   m_AllowLocking: 1

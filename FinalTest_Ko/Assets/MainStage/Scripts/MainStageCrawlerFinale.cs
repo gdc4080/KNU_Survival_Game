@@ -7,21 +7,44 @@ namespace MainStage
     internal static class MainStageCrawlerFinale
     {
         internal static IEnumerator Play(MainStageWindowWave[] doors, MainStagePlayer player,
+            System.Collections.Generic.List<MainStageBoxEnemy> spawned, MainStageShelter shelter, System.Action<Camera> registerCamera,
+            System.Action<MainStageBoxEnemy> recordDeath)
+        {
+            foreach (var door in doors)
+                yield return Enter(door, player, spawned, registerCamera);
+
+            // Keep both actors dormant until the last camera has released the player.
+            foreach (var actor in spawned)
+            {
+                if (!actor) continue;
+                actor.AvailableShelter = shelter;
+                actor.OnCrawlerDeath = recordDeath;
+                actor.GetComponent<BoxCollider>().enabled = true;
+                actor.GetComponent<NavMeshAgent>().enabled = true;
+            }
+            while (player && player.Health > 0 && spawned.Exists(enemy => enemy && enemy.GetComponent<BoxCollider>().enabled))
+                yield return null;
+        }
+
+        static IEnumerator Enter(MainStageWindowWave door, MainStagePlayer player,
             System.Collections.Generic.List<MainStageBoxEnemy> spawned, System.Action<Camera> registerCamera)
         {
             var prefab = Resources.Load<GameObject>("FinaleCrawler").GetComponent<MainStageBoxEnemy>();
             MainStageBoxEnemy actor;
             float centerHeight = prefab.GetComponent<NavMeshAgent>().baseOffset;
-            var door = doors[Random.Range(0, doors.Length)];
-            var shot = new GameObject("Crawler entrance camera").AddComponent<Camera>();
+            Camera shot = null;
             var view = player.viewCamera;
-            registerCamera(shot);
-            shot.CopyFrom(view);
-            shot.fieldOfView = 53f;
-            shot.nearClipPlane = .06f;
-            player.InCutscene = true;
-            view.gameObject.SetActive(false);
-            shot.gameObject.AddComponent<AudioListener>();
+            if (registerCamera != null)
+            {
+                shot = new GameObject("Crawler entrance camera").AddComponent<Camera>();
+                registerCamera(shot);
+                shot.CopyFrom(view);
+                shot.fieldOfView = 53f;
+                shot.nearClipPlane = .06f;
+                player.InCutscene = true;
+                view.gameObject.SetActive(false);
+                shot.gameObject.AddComponent<AudioListener>();
+            }
             try
             {
                 var forward = door.transform.forward;
@@ -34,15 +57,18 @@ namespace MainStage
                 var scale = visual.localScale;
                 motion.SetPassageWalking(true);
                 Vector3 focus = door.sill.position + Vector3.up * .42f;
-                Vector3 offset = forward * 3.9f + door.transform.right * .95f + Vector3.up * .50f;
-                Vector3 cameraPosition = focus + offset;
-                // Keep the camera on the room side, clear of nearby pillars and shelving.
-                Vector3 from = focus + forward * .55f;
-                Vector3 direction = cameraPosition - from;
-                if (Physics.SphereCast(from,.10f,direction,out var obstruction,direction.magnitude,
-                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
-                    cameraPosition = from + direction.normalized * Mathf.Max(.15f,obstruction.distance-.08f);
-                shot.transform.position = cameraPosition;
+                if (shot)
+                {
+                    Vector3 offset = forward * 3.9f + door.transform.right * .95f + Vector3.up * .50f;
+                    Vector3 cameraPosition = focus + offset;
+                    // Keep the camera on the room side, clear of nearby pillars and shelving.
+                    Vector3 from = focus + forward * .55f;
+                    Vector3 direction = cameraPosition - from;
+                    if (Physics.SphereCast(from,.10f,direction,out var obstruction,direction.magnitude,
+                        Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                        cameraPosition = from + direction.normalized * Mathf.Max(.15f,obstruction.distance-.08f);
+                    shot.transform.position = cameraPosition;
+                }
                 const float duration = 4.8f;
                 Vector3 landing = floor + forward * 2.25f;
                 if (NavMesh.SamplePosition(landing, out var sample, 1.5f, NavMesh.AllAreas))
@@ -70,7 +96,7 @@ namespace MainStage
                     visual.localScale = Vector3.Scale(scale,new Vector3(1-.30f*(1-drop),1-.12f*tuck,1));
                     visual.localRotation = Quaternion.AngleAxis(-12*gather*(1-pull)+36*tipOver*(1-MainStageZombieMotion.Phase(t,.68f,.83f)),Vector3.right)*rest;
                     motion.SetCrawlerClimb(t, door.sill, landing);
-                    shot.transform.LookAt(Vector3.Lerp(focus,feet+Vector3.up*.67f,.45f));
+                    if (shot) shot.transform.LookAt(Vector3.Lerp(focus,feet+Vector3.up*.67f,.45f));
                     if (t >= 1) break;
                     yield return null;
                 }
@@ -81,16 +107,14 @@ namespace MainStage
             }
             finally
             {
-                shot.gameObject.SetActive(false);
-                Object.Destroy(shot.gameObject);
-                view.gameObject.SetActive(true);
-                player.InCutscene = false;
+                if (shot)
+                {
+                    shot.gameObject.SetActive(false);
+                    Object.Destroy(shot.gameObject);
+                    view.gameObject.SetActive(true);
+                    player.InCutscene = false;
+                }
             }
-            var hull = actor.GetComponent<BoxCollider>();
-            hull.enabled = true;
-            actor.GetComponent<NavMeshAgent>().enabled = true;
-            while (player && player.Health > 0 && actor && hull.enabled)
-                yield return null;
         }
     }
 }

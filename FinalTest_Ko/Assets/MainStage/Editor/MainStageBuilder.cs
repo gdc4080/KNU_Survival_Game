@@ -379,7 +379,7 @@ namespace MainStage.Editor
             RenderSettings.reflectionIntensity=.7f;RenderSettings.ambientMode=AmbientMode.Trilight;RenderSettings.ambientSkyColor=new Color(.35f,.41f,.44f);RenderSettings.ambientEquatorColor=new Color(.2f,.23f,.23f);RenderSettings.ambientGroundColor=new Color(.1f,.11f,.1f);
             var sun=new GameObject("Cloud-filtered late daylight");sun.transform.SetParent(lights);sun.transform.rotation=Quaternion.Euler(38,-32,0);
             var light=sun.AddComponent<Light>();light.type=LightType.Directional;light.intensity=.76f;light.color=new Color(.85f,.89f,.91f);light.shadows=LightShadows.Soft;RenderSettings.sun=light;
-            var sky=new Material(Shader.Find("Skybox/Procedural"));sky.SetFloat("_Exposure",.82f);sky.SetFloat("_SunSize",.015f);sky.SetFloat("_AtmosphereThickness",1.5f);sky.SetColor("_SkyTint",new Color(.43f,.5f,.53f));sky.SetColor("_GroundColor",new Color(.22f,.25f,.22f));AssetDatabase.CreateAsset(sky,Root+"/Materials/Overcast sky.mat");RenderSettings.skybox=sky;
+            RenderSettings.skybox = AssetDatabase.LoadAssetAtPath<Material>(Root + "/Materials/Overcast sky.mat");
             var v=new GameObject("Subtle atmosphere");v.transform.SetParent(lights);var volume=v.AddComponent<Volume>();volume.isGlobal=true;
             var profile=ScriptableObject.CreateInstance<VolumeProfile>(); var color=profile.Add<ColorAdjustments>();color.saturation.Override(-16);color.contrast.Override(7);
             var vignette=profile.Add<Vignette>();vignette.intensity.Override(.17f);vignette.smoothness.Override(.45f);

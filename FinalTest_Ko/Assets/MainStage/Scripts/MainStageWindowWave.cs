@@ -37,7 +37,7 @@ namespace MainStage
         Vector3[] mounts;
         Quaternion[] angles;
         Canvas preparationHud;
-        Text countdown, prompt;
+        Text countdown, roundLabel, skipLabel, prompt;
         Image progressBar;
         Font promptFont;
         AudioSource woodSource;
@@ -142,22 +142,6 @@ namespace MainStage
             if (signalLight) signalLight.enabled = active;
         }
 
-        internal void ResetForRoundJump()
-        {
-            StopAllCoroutines();
-            waiting.Clear();
-            leader = null;
-            woodSource.Stop();
-            foreach (Transform child in transform)
-                if (child.name == "Broken barricade timber") Destroy(child.gameObject);
-            for (int i = 0; i < boards.Length; i++)
-                boards[i].SetLocalPositionAndRotation(mounts[i], angles[i]);
-            if (installing) boards[installed].gameObject.SetActive(false);
-            builder = null;
-            installing = preparing = victory = false;
-            hold = 0;
-        }
-
         internal void BeginPreparation(int number, float end)
         {
             round = number;
@@ -201,7 +185,15 @@ namespace MainStage
                 scaler.referenceResolution = new Vector2(1920,1080);
                 scaler.matchWidthOrHeight = .5f;
                 promptFont = Font.CreateDynamicFontFromOSFont(new[]{"Malgun Gothic","Apple SD Gothic Neo","Noto Sans CJK KR"},36);
-                countdown = MakeLabel("Countdown", .89f, 750, 32);
+                countdown = MakeLabel("Countdown", 1f, 975, 42);
+                countdown.alignByGeometry = true;
+                var banner = (RectTransform)countdown.transform.parent;
+                banner.pivot = new Vector2(.5f, 1f);
+                banner.sizeDelta = new Vector2(975, 78);
+                banner.anchoredPosition = new Vector2(0, -8f);
+                roundLabel = MakeBannerSide(banner, "Round", 0f);
+                skipLabel = MakeBannerSide(banner, "Skip", 2f / 3f);
+                skipLabel.text = "T  건너뛰기";
                 prompt = MakeLabel("Reinforce", .38f, 350, 30);
                 prompt.text = "E키를 꾹 눌러 보강하기";
                 progressBar = new GameObject("Hold progress",typeof(Image)).GetComponent<Image>();
@@ -216,11 +208,31 @@ namespace MainStage
             preparationHud.enabled = true;
             countdown.transform.parent.gameObject.SetActive(showRound);
             if (showRound)
-                countdown.text = victory ? $"{MainStageRounds.RoundCount}라운드 생존 완료" : preparing
-                    ? $"라운드 {round}/{MainStageRounds.RoundCount}   보강 시간  {MainStageRounds.RemainingSeconds(deadline)}초    ·    T  건너뛰기"
-                    : $"라운드 {round}/{MainStageRounds.RoundCount}";
+            {
+                bool split = preparing && !victory;
+                roundLabel.gameObject.SetActive(split);
+                skipLabel.gameObject.SetActive(split);
+                string roundText = $"라운드 {round}/{MainStageRounds.RoundCount}";
+                roundLabel.text = roundText;
+                countdown.text = victory ? $"{MainStageRounds.RoundCount}라운드 생존 완료" : split
+                    ? $"준비 시간  {MainStageRounds.RemainingSeconds(deadline):00}초"
+                    : roundText;
+                var panel = (RectTransform)countdown.transform.parent;
+                float width = split ? 975f : Mathf.Ceil(countdown.preferredWidth) + 56f;
+                panel.sizeDelta = new Vector2(width, split ? 78f : 66f);
+            }
             prompt.transform.parent.gameObject.SetActive(preparing && nearDoor && installed < boards.Length);
             progressBar.rectTransform.localScale = new Vector3(installing ? 1 : Mathf.Clamp01(hold/HoldSeconds),1,1);
+        }
+
+        Text MakeBannerSide(RectTransform banner, string title, float start)
+        {
+            var label = Instantiate(countdown, banner, false);
+            label.name = title;
+            label.rectTransform.anchorMin = new Vector2(start, 0);
+            label.rectTransform.anchorMax = new Vector2(start + 1f / 3f, 1);
+            label.rectTransform.offsetMin = label.rectTransform.offsetMax = Vector2.zero;
+            return label;
         }
 
         Text MakeLabel(string title, float height, float width, int size)
@@ -244,7 +256,8 @@ namespace MainStage
         }
         void OnDestroy() { if (promptFont) Destroy(promptFont); }
 
-        internal IEnumerator SpawnWave(int quota, List<MainStageBoxEnemy> roundEnemies, int runners = 0)
+        internal IEnumerator SpawnWave(int quota, List<MainStageBoxEnemy> roundEnemies, int runners = 0, bool includeBomber = false,
+            MainStageShelter shelter = null)
         {
             Vector3 floor = sill.position - Vector3.up * .82f;
             Vector3 spawn = floor - transform.forward * SpawnDepth + Vector3.up;
@@ -297,12 +310,18 @@ namespace MainStage
                     // Spread the runners across the queue, between regular enemies.
                     if ((spawned * runners + quota / 2) / quota != ((spawned + 1) * runners + quota / 2) / quota)
                         zombie.MakeRunner();
+                    else if (includeBomber && spawned >= 1)
+                    {
+                        zombie.MakeRunner(true);
+                        includeBomber = false;
+                    }
                     if (sideEntrance)
                     {
                         arriving = zombie;
                         motion.SetPassageWalking(true);
                     }
                     else waiting.Add(zombie);
+                    zombie.AvailableShelter = shelter;
                     roundEnemies.Add(zombie);
                     spawned++;
                 }

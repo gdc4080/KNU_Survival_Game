@@ -18,7 +18,7 @@ box('Recoil pad',(0,-.035,-.359),(.060,.108,.014),dark)
 box('Pistol grip',(0,-.078,-.075),(.044,.112,.060),grip)
 box('Guard base',(0,-.080,.007),(.015,.010,.076),steel)
 box('Guard front',(0,-.058,.043),(.015,.050,.010),steel)
-box('Trigger',(0,-.055,.014),(.008,.035,.009),trim)
+box('Trigger',(0,-.055,-.006),(.008,.035,.009),trim)
 tube('Barrel',(0,.028,.10),(0,.028,.585),.018,steel)
 tube('Magazine tube',(0,-.014,.08),(0,-.014,.52),.017,steel)
 tube('Magazine cap',(0,-.014,.514),(0,-.014,.534),.020,dark)
@@ -32,6 +32,33 @@ for i in range(9):box('Top rail',(0,.058,-.06+i*.018),(.029,.010,.009),steel)
 for x in [-.013,.013]:box('Rear aperture',(x,.076,-.068),(.008,.026,.014),dark)
 box('Front sight',(0,.067,.545),(.006,.035,.016),trim)
 box('Barrel clamp',(0,.009,.46),(.047,.074,.018),steel)
+# Extend the low-poly silhouettes within the existing meshes so Unity keeps
+# the same renderer names and material overrides in both views.
+def blend_trim(name, rings, center=0):
+ import bmesh
+ obj=bpy.data.objects[name]
+ bm=bmesh.new()
+ bm.from_mesh(obj.data)
+ prev=None
+ for z,width,depth,offset in rings:
+  x,y=width/2,depth/2
+  ring=[bm.verts.new((u+center,w+offset,z)) for u,w in ((-x,-y),(x,-y),(x,y),(-x,y))]
+  if prev is None:
+   bm.faces.new(ring[::-1])
+  else:
+   for i in range(4):
+    j=(i+1)%4
+    bm.faces.new((prev[i],prev[j],ring[j],ring[i]))
+  prev=ring
+ bm.faces.new(prev)
+ bm.to_mesh(obj.data)
+ bm.free()
+ obj.data.update()
+
+blend_trim('Top rail', [(-.009,.026,.163,-.071),(-.003,.024,.161,-.071)])
+blend_trim('Rear aperture', [(-.022,.040,.025,0),(-.017,.040,.025,0),(-.010,.035,.019,0)],center=.013)
+blend_trim('Front sight', [(-.026,.019,.038,.004),(-.020,.019,.034,.004),(-.012,.008,.018,0)])
+
 bpy.context.preferences.filepaths.save_version=0
 bpy.ops.wm.save_as_mainfile(filepath=str(Path(__file__).with_name('S8Shotgun.blend')))
 bpy.ops.export_scene.fbx(filepath=str(root/'Assets/MainStage/Weapons/S8Shotgun.fbx'),object_types={'MESH'},axis_forward='-Z',axis_up='Y',bake_space_transform=True,bake_anim=False,use_triangles=True)

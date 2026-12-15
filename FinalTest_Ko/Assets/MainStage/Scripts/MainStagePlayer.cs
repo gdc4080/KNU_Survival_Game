@@ -33,6 +33,14 @@ namespace MainStage
         bool sprintCancelled, queuedShot;
         float sprintPose;
         public int Health { get; private set; } = 5;
+        internal int MaxHealth { get; private set; } = 5;
+        internal void UpgradeHealth()
+        {
+            if (MaxHealth > 5) return;
+            MaxHealth++;
+            Health++;
+            UpdateHeartbeat();
+        }
         float nextHeal, lastHit, wound;
         Texture2D edgeFade;
         AudioSource heartbeat, recoverySound, hitImpact;
@@ -102,7 +110,25 @@ namespace MainStage
             hurtSound = Resources.Load<AudioClip>("PlayerHurt");
             recoveryCue = Resources.Load<AudioClip>("RecoveryCue");
             controller = GetComponent<CharacterController>();
+            // Use the chassis footprint, since the visible sedan has a separate pivot.
+            var vehicles = GameObject.Find("Vehicles");
+            if (vehicles)
+            {
+                foreach (Transform car in vehicles.transform)
+                {
+                    var chassis = car.Find("Car chassis");
+                    if (!chassis || chassis.Find("Player climb guard")) continue;
+                    var guard = new GameObject("Player climb guard") { layer = 2 }; // Ignore Raycast
+                    guard.transform.SetParent(chassis, false);
+                    var box = guard.AddComponent<BoxCollider>();
+                    box.excludeLayers = ~(1 << gameObject.layer);
+                    float height = 5f / chassis.lossyScale.y;
+                    box.size = new Vector3(1.03f, height, 1.01f);
+                    box.center = Vector3.up * ((height - 1f) * .5f);
+                }
+            }
             spawn = transform.position;
+            weaponIcons = Resources.Load<Texture2D>("WeaponHudIcons");
             eyeRest = viewCamera.transform.localPosition;
             flashlight = viewCamera.GetComponentInChildren<Light>();
             pistol = GetComponent<MainStageSidearm>();
@@ -207,14 +233,14 @@ namespace MainStage
                 }
                 ApplyViewPitch();
             }
-            if (Health > 0 && Health < 5 && Time.time >= nextHeal)
+            if (Health > 0 && Health < MaxHealth && Time.time >= nextHeal)
             {
                 if (Health == 1) recoverySound.PlayOneShot(recoveryCue);
                 Health++;
                 UpdateHeartbeat();
                 nextHeal = Time.time + .5f;
             }
-            wound = Mathf.MoveTowards(wound, (5 - Health) / 5f, Time.deltaTime * 2f);
+            wound = Mathf.MoveTowards(wound, (MaxHealth - Health) / (float)MaxHealth, Time.deltaTime * 2f);
             if (Health == 0)
             {
                 if (sidearm) sidearm.TickWeapon(Time.time, false, false);
@@ -273,6 +299,17 @@ namespace MainStage
             }
             if (transform.position.y < -12) { controller.enabled = false; transform.position = spawn; controller.enabled = true; verticalSpeed = 0; }
         }
+        Vector3 knockback;
+        internal void TakeShockwave(Vector3 source, int damage)
+        {
+            if (Health <= 0 || InCutscene || MainStageMenu.BlocksGameplay) return;
+            TakeContactDamage(damage, source);
+            if (Health <= 0) return;
+            var away = Vector3.ProjectOnPlane(transform.position - source, Vector3.up);
+            knockback = (away.sqrMagnitude > .001f ? away.normalized : -transform.forward) * 1.5f;
+            verticalSpeed = Mathf.Max(verticalSpeed, 3.2f);
+        }
+
         public Vector3 StrafeTravel { get; private set; }
 
         public void SimulateMovement(Vector2 input, bool sprint, bool jump, float dt)
@@ -282,7 +319,9 @@ namespace MainStage
             verticalSpeed += gravity * dt;
             Vector3 direction = transform.TransformDirection(new Vector3(input.x, 0, input.y).normalized);
             Vector3 before = transform.position;
-            controller.Move((direction * (sprint ? runSpeed : walkSpeed) + Vector3.up * verticalSpeed) * dt);
+            var push = knockback * (1f - Mathf.Exp(-9f * dt));
+            knockback -= push;
+            controller.Move((direction * (sprint ? runSpeed : walkSpeed) + Vector3.up * verticalSpeed) * dt + push);
             Vector3 travel = transform.position - before;
             travel.y = 0;
             if (input.x != 0f) StrafeTravel += Vector3.Project(travel, transform.right);
@@ -332,7 +371,7 @@ namespace MainStage
         }
         void DrawDamageEdges(float width, float height)
         {
-            if (Health == 5 && wound <= 0f) return;
+            if (Health == MaxHealth && wound <= 0f) return;
             if (!edgeFade)
             {
                 edgeFade = new Texture2D(128, 1, TextureFormat.RGBA32, false);
@@ -414,6 +453,52 @@ namespace MainStage
         }
 
         void OnDestroy() { if (damageArrow) Destroy(damageArrow); if (shotgunReticle) Destroy(shotgunReticle); if (edgeFade) Destroy(edgeFade); }
+        Texture2D weaponIcons;
+        [System.NonSerialized] GUIStyle weaponKeyStyle;
+
+        void DrawWeaponBar(float width, float height, float scale)
+        {
+            if (!weaponIcons || !turretInventory || !sidearm || Event.current.type != EventType.Repaint) return;
+            bool hasRifle = turretInventory.HasRifle;
+            bool hasShotgun = turretInventory.HasShotgun;
+            int count = 1 + (hasRifle ? 1 : 0) + (hasShotgun ? 1 : 0);
+            const float slotWidth = 100, slotHeight = 60, gap = 8;
+            float rowWidth = count * (slotWidth + gap) - gap;
+            float x = (width - rowWidth) * .5f;
+            // The turret slots use physical pixels, while ammo uses scaled coordinates.
+            float y = height - slotHeight - 9;
+            if (x < Mathf.Max(260, 272 / scale)) y = height - slotHeight - Mathf.Max(112f, 108f / scale);
+            if (weaponKeyStyle == null || weaponKeyStyle.fontSize != 20)
+            {
+                weaponKeyStyle = new GUIStyle(GUI.skin.label)
+                {
+                    fontSize = 20, fontStyle = FontStyle.Bold,
+                    alignment = TextAnchor.MiddleCenter, padding = new RectOffset()
+                };
+                weaponKeyStyle.normal.textColor = Color.white;
+            }
+            var previous = GUI.color;
+            for (int i = 0; i < 3; i++)
+            {
+                if ((i == 1 && !hasRifle) || (i == 2 && !hasShotgun)) continue;
+                bool selected = sidearm == (i == 0 ? pistol : i == 1 ? rifle : shotgun);
+                GUI.color = selected ? new Color(.15f,.14f,.10f,.93f) : new Color(.04f,.055f,.05f,.76f);
+                GUI.DrawTexture(new Rect(x,y,slotWidth,slotHeight), Texture2D.whiteTexture);
+                if (selected)
+                {
+                    GUI.color = new Color(1f,.8f,.39f);
+                    GUI.DrawTexture(new Rect(x,y+slotHeight-2,slotWidth,2), Texture2D.whiteTexture);
+                }
+                GUI.color = selected ? new Color(1f,.84f,.5f) : new Color(.84f,.86f,.86f);
+                GUI.Label(new Rect(x,y,slotWidth,24), i == 0 ? "1" : i == 1 ? "2" : "3", weaponKeyStyle);
+                GUI.color = selected ? Color.white : new Color(.56f,.59f,.59f,.9f);
+                GUI.DrawTextureWithTexCoords(new Rect(x+10,y+22,80,35), weaponIcons,
+                    new Rect(i/3f,0,1f/3f,1));
+                x += slotWidth + gap;
+            }
+            GUI.color = previous;
+        }
+
         void OnGUI()
         {
             if (InCutscene || MainStageMenu.BlocksGameplay) return;
@@ -431,7 +516,8 @@ namespace MainStage
             else
                 GUI.DrawTexture(new Rect(w / 2 - 2, h / 2 - 2, 4, 4), Texture2D.whiteTexture);
             GUI.color = Color.white;
-            if (sidearm) sidearm.DrawAmmo(w, h);
+            DrawWeaponBar(w, h, scale);
+            if (sidearm) sidearm.DrawAmmo(w, h, turretInventory ? turretInventory.HudFont : null);
         }
     }
 }

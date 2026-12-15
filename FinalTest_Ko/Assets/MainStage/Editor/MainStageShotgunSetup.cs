@@ -13,7 +13,7 @@ namespace MainStage.Editor {
   var pistol=player.GetComponent<MainStageSidearm>();var rifle=player.GetComponentsInChildren<MainStageSidearm>().First(g=>g.automatic);
   var asset=AssetDatabase.LoadAssetAtPath<GameObject>("Assets/MainStage/Weapons/S8Shotgun.fbx");if(!asset)throw new Exception("Missing shotgun FBX.");
   var holder=new GameObject("S-8 | shotgun loadout");holder.transform.SetParent(player.transform,false);
-  var gun=holder.AddComponent<MainStageSidearm>();gun.shotgun=true;gun.pellets=10;gun.spreadAngle=6.23f;gun.magazineSize=8;gun.shotInterval=.66667f;gun.reloadSeconds=2.2f;gun.range=50;gun.aimCamera=pistol.aimCamera;
+  var gun=holder.AddComponent<MainStageSidearm>();gun.shotgun=true;gun.pellets=10;gun.spreadAngle=6.23f;gun.magazineSize=8;gun.shotInterval=.512823f;gun.reloadSeconds=2.2f;gun.range=50;gun.aimCamera=pistol.aimCamera;
   var pose=new GameObject("S-8 | shotgun").transform;pose.SetParent(player.viewCamera.transform,false);pose.localPosition=new Vector3(.15f,-.13f,.32f);pose.localRotation=Quaternion.Euler(-4,-11,0);gun.weaponPose=pose;
   var model=(GameObject)PrefabUtility.InstantiatePrefab(asset,pose);
   foreach(var r in model.GetComponentsInChildren<Renderer>()){

@@ -130,6 +130,60 @@ namespace MainStage
             }
         }
         [SerializeField] float crawlerWalkLift;
+        float slam = -1;
+        Vector3 slamDirection, slamFloor;
+        internal void SetSlam(float progress, Vector3 direction, Vector3 floor)
+        {
+            slam = progress;
+            slamDirection = direction;
+            slamFloor = floor;
+        }
+
+        void ApplySlam()
+        {
+            if (cycle != null) cycle.speed = 0;
+            var hips = attackBones["Hips"];
+            foreach (var entry in attackBones) baseRotations[entry.Key] = entry.Value.localRotation;
+            hipBase = hips.localPosition;
+            attackPoseApplied = true;
+            visual.rotation = Quaternion.RotateTowards(visual.rotation, Quaternion.LookRotation(slamDirection), 650 * Time.deltaTime);
+            float coil = Phase(slam,0,.13f) * (1-Phase(slam,.13f,.33f));
+            float up = Phase(slam, .12f, .58f);
+            float strike = Mathf.Clamp01((slam - .865f) / .135f);
+            strike *= strike;
+            float settle = 1 - Phase(slam, 1.10f, 1.40f);
+            float rise = up * (1 - strike);
+            float land = strike * settle;
+            var right = visual.right;
+            var forward = visual.forward;
+            hips.position += Vector3.up * (.20f * rise - .15f * land - .10f * coil) + forward * (.13f * land - .10f * rise);
+            TurnBone("Spine", right, -65 * rise + 22 * land + 14 * coil);
+            TurnBone("Head", right, 45 * rise - 13 * land);
+            foreach (var side in WindowSides)
+            {
+                var arm = attackBones[side+"Arm"];
+                var elbow = attackBones[side+"Forearm"];
+                float sign = Mathf.Sign(Vector3.Dot(arm.position - hips.position, right));
+                Vector3 pad = tips[side+"Forearm"];
+                handSurface.TryGetValue(elbow,out var pads);
+                if (pads != null)
+                    foreach (var v in pads) if (v.sqrMagnitude > pad.sqrMagnitude) pad = v;
+                float stretch = Phase(slam,.55f,.865f);
+                var raised = arm.position + forward * (.24f - .38f * stretch)
+                    + right * (sign * (.25f - .40f * stretch)) + Vector3.up * (1.32f + .29f * stretch);
+                var ground = slamFloor + forward * 1.08f + right * (sign*.48f) + Vector3.up * .03f;
+                var goal = Vector3.Lerp(raised, ground, strike) + forward * (.93f * Mathf.Sin(strike * Mathf.PI));
+                PoseLimb(arm,elbow,pad,goal,right*sign - forward*.35f,up*settle);
+                if (land > 0 && pads != null && pads.Length > 0)
+                {
+                    float low = float.PositiveInfinity;
+                    foreach (var v in pads) low = Mathf.Min(low,elbow.TransformPoint(v).y);
+                    shoulderRest[arm] = arm.localPosition;
+                    arm.position += Vector3.up * Mathf.Clamp(slamFloor.y + .02f - low,-.2f,.25f) * land;
+                }
+            }
+        }
+
         float pounceAge = -1;
         Vector3 pounceDirection;
         internal void SetPouncePose(float age, Vector3 direction)
@@ -147,7 +201,7 @@ namespace MainStage
             attackPoseApplied = true;
             visual.rotation = Quaternion.RotateTowards(visual.rotation,Quaternion.LookRotation(pounceDirection),720f*Time.deltaTime);
             float coil = Phase(pounceAge,0,.32f)*(1-Phase(pounceAge,.36f,.46f));
-            float reach = Phase(pounceAge,.34f,.47f)*(1-Phase(pounceAge,.72f,.90f));
+            float reach = Phase(pounceAge,.30f,.41f)*(1-Phase(pounceAge,.72f,.90f));
             float brace = Phase(pounceAge,.72f,.84f)*(1-Phase(pounceAge,.85f,1.12f));
             Vector3 right = visual.right;
             hips.position += Vector3.down * (.16f*coil+.13f*brace) + visual.forward*(.15f*reach-.08f*coil);
@@ -160,16 +214,51 @@ namespace MainStage
                 var arm = attackBones[side+"Arm"];
                 var elbow = attackBones[side+"Forearm"];
                 float outward = Mathf.Sign(Vector3.Dot(arm.position - hips.position, right));
-                Vector3 direction = (right * outward + visual.forward * .38f + Vector3.up * .12f).normalized;
+                Vector3 direction = (right * outward + visual.forward * .08f + Vector3.up * .06f).normalized;
                 arm.rotation = Quaternion.Slerp(arm.rotation,Quaternion.FromToRotation(elbow.position-arm.position,direction)*arm.rotation,reach);
-                TurnBone(side+"Forearm",right,32*coil-16*reach+30*brace);
+                TurnBone(side+"Forearm",right,32*coil+30*brace);
+                Vector3 forearm = elbow.TransformVector(tips[side+"Forearm"]);
+                Vector3 spread = right * outward + visual.forward * .24f - Vector3.up * .07f;
+                elbow.rotation = Quaternion.Slerp(elbow.rotation,
+                    Quaternion.FromToRotation(forearm, spread) * elbow.rotation, reach);
             }
         }
 
         Material eyeGlow, eyeTrail;
         GameObject runnerEyes;
 
-        internal void EnableRunner()
+        Material shell;
+        internal void PulseBomb(float t)
+        {
+            float flash = Mathf.Pow(Mathf.Sin(t * 18f), 4);
+            eyeGlow.SetColor("_BaseColor", new Color(.1f, 5 + flash * 5, .12f));
+            shell.SetColor("_BaseColor",Color.Lerp(new Color(.13f,.14f,.15f), Color.red, flash * .8f));
+        }
+
+        void BombHelmet()
+        {
+            shell = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+            shell.SetColor("_BaseColor", new Color(.13f,.14f,.15f));
+            void Part(PrimitiveType type, Vector3 offset, Vector3 size, Material material)
+            {
+                var part = GameObject.CreatePrimitive(type);
+                part.name = "Bomber helmet";
+                var collider = part.GetComponent<Collider>();
+                collider.enabled = false;
+                Destroy(collider);
+                part.transform.SetPositionAndRotation(headBone.position + visual.rotation * offset, visual.rotation);
+                part.transform.localScale = size;
+                part.transform.SetParent(runnerEyes.transform,true);
+                part.GetComponent<Renderer>().sharedMaterial = material;
+            }
+            Part(PrimitiveType.Sphere,new Vector3(0,.48f,.06f),new Vector3(.47f,.35f,.46f),shell);
+            Part(PrimitiveType.Cylinder,new Vector3(0,.39f,.06f),new Vector3(.49f,.018f,.49f),shell);
+            Part(PrimitiveType.Cylinder,new Vector3(0,.418f,.06f),new Vector3(.47f,.009f,.47f),eyeTrail);
+            Part(PrimitiveType.Cylinder,new Vector3(0,.65f,.06f),new Vector3(.135f,.044f,.135f),shell);
+            Part(PrimitiveType.Cylinder,new Vector3(0,.725f,.06f),new Vector3(.042f,.04f,.042f),eyeGlow);
+        }
+
+        internal void EnableRunner(bool explosive = false)
         {
             runnerEyes = new GameObject("Runner eyes");
             runnerEyes.transform.SetParent(headBone, false);
@@ -177,6 +266,12 @@ namespace MainStage
             eyeGlow.SetColor("_BaseColor",new Color(6f,.18f,.025f,1));
             eyeTrail = new Material(eyeGlow);
             eyeTrail.SetColor("_BaseColor",new Color(1.55f,.035f,.01f,1));
+            if (explosive)
+            {
+                eyeGlow.SetColor("_BaseColor", new Color(.04f,6,.1f));
+                eyeTrail.SetColor("_BaseColor", new Color(.015f,1.7f,.05f));
+                BombHelmet();
+            }
             foreach (int sign in new[] {-1,1})
             {
                 var eye = GameObject.CreatePrimitive(PrimitiveType.Sphere);
@@ -241,6 +336,7 @@ namespace MainStage
                 return;
             }
             if (!agent.enabled) return;
+            if (slam >= 0) { ApplySlam(); return; }
             if (pounceAge >= 0) { ApplyPouncePose(); return; }
             if (attacking)
             {
@@ -586,6 +682,7 @@ namespace MainStage
 
         void OnDestroy()
         {
+            if (shell) Destroy(shell);
             if (eyeGlow) Destroy(eyeGlow);
             if (eyeTrail) Destroy(eyeTrail);
             foreach (var mat in corpseMaterials) if (mat) Destroy(mat);

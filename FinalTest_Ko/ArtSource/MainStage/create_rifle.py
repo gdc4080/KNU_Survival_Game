@@ -25,7 +25,7 @@ block('Magazine well',(0,.067,-.041),(.061,.087,.042),metal)
 block('Magazine upper',(0,.065,-.096),(.047,.068,.098),dark,.07)
 block('Magazine lower',(0,.079,-.165),(.047,.068,.063),dark,.26)
 for i in range(3):block('Magazine rib',(0,.074,-.113-i*.019),(.05,.071,.004),metal,.16)
-for y,z,sy,sz in [(-.005,-.085,.105,.008),(.042,-.058,.010,.061),(.003,-.050,.009,.042)]:
+for y,z,sy,sz in [(-.018,-.085,.079,.008),(.0165,-.058,.010,.061),(-.012,-.050,.009,.042)]:
     block('Trigger assembly',(0,y,z),(.012,sy,sz),metal)
 block('Ventilated handguard',(0,.238,.018),(.072,.228,.078),polymer)
 for x in (-.037,.037):

@@ -78,7 +78,7 @@ namespace MainStage
             if (!gun.Reloading)
             {
                 if (!pumping) { ResetPose(); return; }
-                float elapsed = Time.time - pumpStarted;
+                float elapsed = (Time.time - pumpStarted) * (.66667f / gun.shotInterval);
                 // Let the recoil settle, pull back 9 cm, then firmly close the action.
                 float pull = Ease(elapsed, .08f, .28f) * (1f - Ease(elapsed, .34f, .56f));
                 Vector3 pumpOffset = Vector3.back * (.09f * pull);

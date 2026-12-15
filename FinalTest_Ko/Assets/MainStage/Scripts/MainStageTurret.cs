@@ -6,7 +6,22 @@ namespace MainStage
     {
         internal static readonly System.Collections.Generic.List<MainStageTurret> Deployed = new();
         internal int Pursuers { get; set; }
-        int durability = 5;
+        internal const int BaseHealth = 5;
+        int durability = BaseHealth;
+        const float RepairDuration = 15f;
+        int maxHealth = BaseHealth;
+        internal bool Broken => durability <= 0;
+        internal float RepairLeft { get; private set; }
+        Transform gauge, fill;
+        ParticleSystem smoke;
+        Material trackMaterial, fillMaterial, smokeMaterial;
+        Quaternion lowered;
+
+        internal void Reinforce(int extra)
+        {
+            maxHealth += extra;
+            if (!Broken) durability += extra;
+        }
         internal int Durability => durability;
 
         internal void TakeStrike(int damage = 1)
@@ -14,8 +29,113 @@ namespace MainStage
             if (durability <= 0) return;
             durability -= damage;
             if (durability > 0) return;
-            gameObject.SetActive(false);
-            Destroy(gameObject);
+            BeginRepair(RepairDuration);
+        }
+
+        void BeginRepair(float seconds)
+        {
+            durability = 0;
+            RepairLeft = seconds;
+            target = null;
+            laser.enabled = shotTrace.enabled = false;
+            laserDot.gameObject.SetActive(false);
+            speaker.Stop();
+            lowered = Quaternion.Euler(48f, head.localEulerAngles.y, 0);
+            if (!gauge) BuildRepairEffects();
+            gauge.gameObject.SetActive(true);
+            smoke.Play();
+            UpdateGauge();
+        }
+
+        void BuildRepairEffects()
+        {
+            gauge = new GameObject("Repair progress").transform;
+            gauge.SetParent(transform, false);
+            gauge.localPosition = Vector3.up * .22f;
+            var shader = Shader.Find("Universal Render Pipeline/Unlit");
+            trackMaterial = new Material(shader);
+            fillMaterial = new Material(shader);
+            trackMaterial.SetColor("_BaseColor", new Color(.025f,.034f,.04f));
+            fillMaterial.SetColor("_BaseColor", new Color(.22f,1f,.72f));
+            Part("Track", gauge, Vector3.zero, new Vector3(1.04f,.106f,.012f), trackMaterial);
+            fill = Part("Repair", gauge, Vector3.zero, Vector3.one, fillMaterial);
+            foreach (var r in gauge.GetComponentsInChildren<Renderer>())
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+
+            var plume = new GameObject("Breakdown smoke");
+            plume.transform.SetParent(transform,false);
+            plume.transform.localPosition = Vector3.up * (PivotHeight + .08f);
+            smoke = plume.AddComponent<ParticleSystem>();
+            smoke.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = smoke.main;
+            main.playOnAwake = false;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(1.1f,1.65f);
+            main.startSpeed = 0;
+            main.startColor = new Color(.36f,.37f,.39f,.72f);
+            var shape = smoke.shape;
+            shape.enabled = false;
+            var emission = smoke.emission;
+            emission.rateOverTime = 14;
+            var velocity = smoke.velocityOverLifetime;
+            velocity.enabled = true;
+            velocity.x = new ParticleSystem.MinMaxCurve(-.31f,-.08f);
+            velocity.y = new ParticleSystem.MinMaxCurve(.68f,.97f);
+            velocity.z = new ParticleSystem.MinMaxCurve(-.14f,.14f);
+            var size = smoke.sizeOverLifetime;
+            size.enabled = true;
+            size.size = new ParticleSystem.MinMaxCurve(.83f, AnimationCurve.Linear(0,.24f,1,1));
+            var fade = smoke.colorOverLifetime;
+            fade.enabled = true;
+            var gradient = new Gradient();
+            gradient.SetKeys(new[]{new GradientColorKey(Color.gray,0), new GradientColorKey(Color.white,1)},
+                new[]{new GradientAlphaKey(1,0), new GradientAlphaKey(.55f,.45f), new GradientAlphaKey(0,1)});
+            fade.color = gradient;
+            var renderer = smoke.GetComponent<ParticleSystemRenderer>();
+            renderer.renderMode = ParticleSystemRenderMode.Mesh;
+            renderer.mesh = Resources.GetBuiltinResource<Mesh>("Sphere.fbx");
+            smokeMaterial = new Material(Resources.Load<Shader>("SlamDust"));
+            renderer.sharedMaterial = smokeMaterial;
+        }
+
+        void UpdateGauge()
+        {
+            var camera = Camera.main;
+            if (camera)
+            {
+                var away = Vector3.ProjectOnPlane(transform.position - camera.transform.position, Vector3.up);
+                if (away.sqrMagnitude > .0001f) gauge.rotation = Quaternion.LookRotation(away);
+                gauge.position = transform.position + Vector3.up * .22f - gauge.forward * Mathf.Min(.62f, away.magnitude * .7f);
+            }
+            float progress = Mathf.Clamp01(1 - RepairLeft / RepairDuration);
+            fill.localScale = new Vector3(progress,.066f,.01f);
+            fill.localPosition = new Vector3((progress-1)*.5f,0,-.014f);
+        }
+
+        void Repair()
+        {
+            RepairLeft = Mathf.Max(0, RepairLeft - Time.deltaTime);
+            head.localRotation = Quaternion.RotateTowards(head.localRotation,lowered,150f*Time.deltaTime);
+            if (RepairLeft <= 0) FinishRepair();
+        }
+
+        internal static void RestoreAllTurrets()
+        {
+            foreach (var turret in Deployed)
+            {
+                if (!turret) continue;
+                if (turret.Broken) turret.FinishRepair();
+                else turret.durability = turret.maxHealth;
+            }
+        }
+
+        void FinishRepair()
+        {
+            RepairLeft = 0;
+            durability = maxHealth;
+            gauge.gameObject.SetActive(false);
+            smoke.Stop(true,ParticleSystemStopBehavior.StopEmittingAndClear);
+            laser.enabled = true;
+            nextScan = 0;
         }
 
         void OnDisable()
@@ -40,7 +160,7 @@ namespace MainStage
         internal const float PivotHeight = .977f;
         internal void BuildFrame(MainStageSidearm rifle)
         {
-            interval = rifle.shotInterval * 4f;
+            interval = rifle.shotInterval * 16f;
             var source = rifle.weaponPose.GetComponentInChildren<MeshRenderer>(true).sharedMaterial;
             iron = new Material(source);
             olive = new Material(source);
@@ -75,8 +195,9 @@ namespace MainStage
             barrel = Part("Muzzle",head,Vector3.forward*.51f,new Vector3(.10f,.10f,.22f),iron);
         }
 
-        internal void Activate(MainStageSidearm rifle, int initialDurability = 5)
+        internal void Activate(MainStageSidearm rifle, int initialDurability = BaseHealth, float repairLeft = 0, int restoredMax = 0)
         {
+            maxHealth = restoredMax > 0 ? restoredMax : initialDurability;
             durability = initialDurability;
             BuildLaser();
             shotTrace = gameObject.AddComponent<LineRenderer>();
@@ -94,6 +215,7 @@ namespace MainStage
             speaker = gameObject.AddComponent<AudioSource>();
             speaker.spatialBlend = 1; speaker.volume = .45f; speaker.clip = rifle.shotSound;
             Deployed.Add(this);
+            if (Broken) BeginRepair(repairLeft);
         }
 
         void BuildLaser()
@@ -127,6 +249,7 @@ namespace MainStage
         void LateUpdate()
         {
             if (!laser) return;
+            if (Broken) { UpdateGauge(); return; }
             var emitter = laser.transform;
             RaycastHit hit = lastImpact;
             bool contact = Time.time < flashEnd || Physics.Raycast(head.position, head.forward, out hit, LaserRange,
@@ -182,6 +305,7 @@ namespace MainStage
         void Update()
         {
             if (!shotTrace) return;
+            if (Broken) { Repair(); return; }
             if (shotTrace.enabled)
             {
                 shotTravel += TraceSpeed * Time.deltaTime;
@@ -233,7 +357,11 @@ namespace MainStage
             shotTrace.SetPosition(1, shotOrigin + shotDirection * Mathf.Min(shotTravel, shotLength));
         }
 
-        void OnDestroy() { if (iron) Destroy(iron); if (olive) Destroy(olive); if (laserMaterial) Destroy(laserMaterial); if (shotMaterial) Destroy(shotMaterial); }
+        void OnDestroy() {
+            if (trackMaterial) Destroy(trackMaterial);
+            if (fillMaterial) Destroy(fillMaterial);
+            if (smokeMaterial) Destroy(smokeMaterial);
+            if (iron) Destroy(iron); if (olive) Destroy(olive); if (laserMaterial) Destroy(laserMaterial); if (shotMaterial) Destroy(shotMaterial); }
     }
 }
 

@@ -26,7 +26,7 @@ namespace MainStage
         [Min(1)] public int magazineSize = 12;
         [Min(.05f)] public float shotInterval = .17f;
         [Min(.1f)] public float reloadSeconds = 1.15f;
-        [Min(.3f)] public float shellReloadSeconds = .64394f;
+        [Min(.3f)] public float shellReloadSeconds = .613276f;
         [Min(1)] public float range = 90f;
 
         public int Rounds { get; private set; }
@@ -380,7 +380,7 @@ namespace MainStage
             return a.z > 0f && b.z > 0f && gap.sqrMagnitude <= .006f * .006f;
         }
 
-        public void DrawAmmo(float width, float height)
+        public void DrawAmmo(float width, float height, Font hudFont = null)
         {
             var countStyle = new GUIStyle(GUI.skin.label) { fontSize = 27, fontStyle = FontStyle.Bold };
             string count = Rounds.ToString("00")+"  /  "+magazineSize;
@@ -391,7 +391,9 @@ namespace MainStage
             GUI.DrawTexture(panel, Texture2D.whiteTexture);
             GUI.color = new Color(.89f,.77f,.49f);
             GUI.DrawTexture(new Rect(panel.x, panel.y, 3, panel.height), Texture2D.whiteTexture);
-            GUI.Label(new Rect(panel.x+15,panel.y+6,170,20), shotgun ? "S-8   /   SHOTGUN" : automatic ? "F-30   /   AUTO" : "MK 12   /   SIDEARM");
+            var nameStyle = new GUIStyle(GUI.skin.label) { font = hudFont, fontSize = 16, alignment = TextAnchor.MiddleLeft };
+            nameStyle.normal.textColor = Color.white;
+            GUI.Label(new Rect(panel.x+15,panel.y+3,130,24), shotgun ? "샷건" : automatic ? "소총" : "권총", nameStyle);
             if (hudIcons)
             {
                 int icon = shotgun ? 2 : automatic ? 1 : 0;

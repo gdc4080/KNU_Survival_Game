@@ -48,7 +48,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9e441af0620c81c49b9c190f431b9b14, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::MainStage.MainStageBoxEnemy
-  hitsRemaining: 36
+  hitsRemaining: 100
   canPounce: 1
 --- !u!65 &4310010003
 BoxCollider:

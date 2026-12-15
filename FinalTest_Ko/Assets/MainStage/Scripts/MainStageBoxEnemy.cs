@@ -8,18 +8,25 @@ namespace MainStage
         [SerializeField, Min(1)] int hitsRemaining = 6;
         [SerializeField] bool canPounce;
         public bool IsRunner { get; private set; }
-        internal void MakeRunner()
+        bool bomber, charging;
+        float chargeStart;
+        const float FuseTime = SlamImpact * .5f;
+        const float BlastRadius = MainStageShockwave.Radius * .5f;
+        internal void MakeRunner(bool explosive = false)
         {
             if (IsRunner || canPounce) return;
             IsRunner = true;
             agent.speed = ChaseSpeed;
             agent.acceleration = Mathf.Max(agent.acceleration, 26f);
-            motion.EnableRunner();
+            bomber = explosive;
+            motion.EnableRunner(explosive);
         }
-        float ChaseSpeed => IsRunner ? 7.5f : player.walkSpeed * (canPounce ? 1.44f : 1.2f);
+        float ChaseSpeed => IsRunner ? 7.5f : canPounce ? player.runSpeed * .95f : player.walkSpeed * 1.2f;
         int AttackDamage => canPounce ? 2 : 1;
-        const float Windup = .42f, Landing = .38f;
-        bool pouncing, pounceHit;
+        const float PounceDistance = 16f, PounceSpeed = 36f;
+        const float PounceHalfWidth = 1.65f * 1.5f;
+        const float Windup = SlamImpact, Landing = .38f;
+        bool pouncing, pounceHit, landed;
         float flightTime, nextPounce, pounceStart, floorOffset, travel;
         Vector3 launch, heading;
         MainStagePlayer player;
@@ -90,13 +97,15 @@ namespace MainStage
             if (!player || player.Health == 0)
             {
                 if (pouncing) FinishPounce();
+                if (slamming) EndSlam();
                 agent.isStopped = true;
                 attacking = false;
                 if (motion) motion.EndAttack();
                 return;
             }
+            if (slamming) { AdvanceSlam(); return; }
             if (pouncing) { AdvancePounce(); return; }
-            if (!ReferenceEquals(turret, null) && (!turret || !turret.isActiveAndEnabled))
+            if (!ReferenceEquals(turret, null) && (!turret || !turret.isActiveAndEnabled || turret.Broken))
             {
                 ReleaseTurret();
                 attacking = false;
@@ -104,9 +113,44 @@ namespace MainStage
                 if (motion) motion.EndAttack();
                 nextPath = 0;
             }
-            TrackTarget();
-            agent.isStopped = turret && HoldTurretRange();
-            if (canPounce && !attacking && !turret && Time.time >= nextPounce && TryPounce()) return;
+            if (!charging) TrackTarget();
+            if (bomber && (charging || (!player.InCutscene && InAttackRange(3f) && ClearStrike())))
+            {
+                if (!charging)
+                {
+                    charging = true;
+                    chargeStart = Time.time;
+                    agent.isStopped = true;
+                    agent.ResetPath();
+                    slamFloor = transform.position - Vector3.up * agent.baseOffset;
+                    warning = MainStageShockwave.Warn(slamFloor, transform, player.transform, BlastRadius);
+                    voice.Stop();
+                    voice.clip = Resources.Load<AudioClip>("BomberShriek");
+                    voice.volume = .52f;
+                    voice.pitch = 1;
+                    voice.Play();
+                }
+                float charge = (Time.time - chargeStart) / FuseTime;
+                if (warning) warning.SetCharge(charge);
+                motion.PulseBomb(charge);
+                if (charge >= 1)
+                {
+                    MainStageShockwave.Emit(slamFloor, transform, player, 2, BlastRadius,
+                        player.GetComponent<MainStageTurretInventory>().Shelter, turretDamage: 3);
+                    ApplyDamage(int.MaxValue, Vector3.up);
+                }
+                return;
+            }
+            agent.isStopped = ShelterTarget ? InAttackRange(1.42f) && ClearStrike() : turret && HoldTurretRange();
+            if (!ShelterTarget && canPounce && !attacking && !player.InCutscene && Time.time >= nextAttack)
+            {
+                if (Time.time >= nextSlam && InAttackRange(7.6f) && ClearStrike())
+                {
+                    BeginSlam();
+                    return;
+                }
+                if (!ShelterTarget && !turret && Time.time >= nextPounce && !InAttackRange(2f) && TryPounce()) return;
+            }
 
             if (attacking)
             {
@@ -117,7 +161,8 @@ namespace MainStage
                     damageApplied = true;
                     if (InAttackRange(StrikeReach) && ClearStrike())
                     {
-                        if (turret) turret.TakeStrike(AttackDamage);
+                        if (ShelterTarget) ShelterTarget.Damage(AttackDamage);
+                        else if (turret) turret.TakeStrike(AttackDamage);
                         else player.TakeContactDamage(AttackDamage, transform.position);
                     }
                 }
@@ -130,7 +175,7 @@ namespace MainStage
                 }
                 return;
             }
-            if (InAttackRange(turret ? TurretStopDistance + .18f : SwingStartRange) && ClearStrike())
+            if (!bomber && InAttackRange(turret ? TurretStopDistance + .18f : SwingStartRange) && ClearStrike())
             {
                 if (Time.time >= nextAttack)
                 {
@@ -167,6 +212,59 @@ namespace MainStage
             }
         }
 
+        const float SlamImpact = 1.64f;
+        MainStageShockwave warning;
+        void ClearWarning()
+        {
+            if (!warning) return;
+            warning.gameObject.SetActive(false);
+            Destroy(warning.gameObject);
+            warning = null;
+        }
+        bool slamming, slammed;
+        float slamStart, nextSlam;
+        Vector3 slamFloor;
+
+        void BeginSlam()
+        {
+            slamming = true;
+            slammed = false;
+            slamStart = Time.time;
+            nextSlam = slamStart + 8f;
+            agent.isStopped = true;
+            agent.ResetPath();
+            heading = Vector3.ProjectOnPlane(AimPoint-transform.position, Vector3.up).normalized;
+            if (heading.sqrMagnitude < .01f) heading = motion.visual.forward;
+            slamFloor = transform.position - Vector3.up * agent.baseOffset;
+            warning = MainStageShockwave.Warn(slamFloor, transform, player.transform);
+            voice.PlayOneShot(strain, .55f);
+            motion.SetSlam(0, heading, slamFloor);
+        }
+
+        void AdvanceSlam()
+        {
+            float age = Time.time - slamStart;
+            motion.SetSlam(age / SlamImpact, heading, slamFloor);
+            if (warning) warning.SetCharge(age / SlamImpact);
+            if (!slammed && age >= SlamImpact)
+            {
+                slammed = true;
+                ClearWarning();
+                MainStageShockwave.Emit(slamFloor, transform, player, AttackDamage, turretDamage: 3);
+            }
+            if (age >= SlamImpact + .67f) EndSlam();
+        }
+
+        void EndSlam()
+        {
+            slamming = false;
+            ClearWarning();
+            motion.SetSlam(-1, heading, slamFloor);
+            agent.isStopped = false;
+            nextPath = 0;
+            nextAttack = Time.time + .45f;
+        }
+
         bool TryPounce()
         {
             if (!InAttackRange(12f) || !ClearStrike() || player.InCutscene) return false;
@@ -174,44 +272,68 @@ namespace MainStage
             if (delta.sqrMagnitude < .01f) return false;
             heading = delta.normalized;
             float approach = Mathf.Max(0f, delta.magnitude - .85f);
-            travel = approach * 2f;
+            travel = PounceDistance;
             launch = transform.position;
-            if (agent.Raycast(launch + heading * approach, out _) || ObstacleAhead(approach)) return false;
             if (agent.Raycast(launch + heading * travel, out var edge))
                 travel = Mathf.Clamp(Vector3.Dot(edge.position - launch, heading), 0f, travel);
-            flightTime = Mathf.Clamp(travel / 16f, .68f, 1.18f);
+            travel = ClearPounceDistance(launch, travel);
+            if (travel < approach) return false;
+            flightTime = travel / PounceSpeed;
             floorOffset = agent.baseOffset;
             agent.ResetPath();
             agent.isStopped = true;
             pounceStart = Time.time;
             nextPounce = pounceStart + 10f;
             pouncing = true;
-            pounceHit = false;
+            landed = pounceHit = false;
+            warning = MainStageShockwave.WarnLane(launch - Vector3.up * floorOffset, heading, travel, PounceHalfWidth);
             voice.PlayOneShot(roar,.3f);
             motion.SetPouncePose(0, heading);
             return true;
         }
 
-        bool ObstacleAhead(float distance)
+        float ClearPounceDistance(Vector3 origin, float distance)
         {
-            if (distance <= .001f) return false;
-            foreach (var hit in Physics.BoxCastAll(transform.position, hull.size * .45f, heading,
-                transform.rotation, distance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
-                if (!hit.transform.IsChildOf(transform) && !hit.transform.IsChildOf(player.transform)) return true;
-            return false;
+            // Only the torso blocks travel. The outstretched arms still deal damage.
+            Vector3 half = hull.size * .45f;
+            half.x = Mathf.Min(.18f, half.x * .5f);
+            foreach (var hit in Physics.BoxCastAll(origin, half, heading, Quaternion.LookRotation(heading),
+                distance + .03f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                if (hit.transform.IsChildOf(transform) || hit.transform.IsChildOf(player.transform)) continue;
+                distance = Mathf.Min(distance, Mathf.Max(0f, hit.distance - .03f));
+            }
+            return distance;
         }
-
         void AdvancePounce()
         {
             float age = Time.time - pounceStart;
-            float t = Mathf.Clamp01((age - Windup) / flightTime);
-            if (t > 0)
+            if (warning)
             {
-                float step = Mathf.Max(0, travel * Mathf.Lerp(t, Mathf.SmoothStep(0, 1, t), .35f) - Vector3.Dot(transform.position - launch, heading));
-                if (ObstacleAhead(step)) travel = Mathf.Max(0,Vector3.Dot(transform.position-launch,heading));
-                else if (step > 0) agent.Move(heading * step);
+                warning.SetCharge(age / Windup);
+                if (age >= Windup) ClearWarning();
+            }
+            float t = Mathf.Clamp01((age - Windup) / flightTime);
+            if (t > 0 && !landed)
+            {
+                landed = t >= 1;
+                float previous = Vector3.Dot(transform.position - launch, heading);
+                float step = Mathf.Max(0, travel * Mathf.Lerp(t, Mathf.SmoothStep(0, 1, t), .35f) - previous);
+                float clear = step > 0 ? ClearPounceDistance(transform.position, step) : 0;
+                if (clear < step)
+                {
+                    step = clear;
+                    travel = Mathf.Max(0, previous + step);
+                }
+                if (step > 0) agent.Move(heading * step);
                 agent.baseOffset = floorOffset + .46f * 4f * t * (1f-t);
-                if (!pounceHit && age <= Windup + flightTime + .05f && InAttackRange(1.65f) && ClearStrike())
+                // Sweep the forward contact zone, including the final flight frame.
+                Vector3 offset = AimPoint - launch;
+                float along = Vector3.Dot(offset, heading);
+                float lateral = Vector3.Dot(offset, Vector3.Cross(Vector3.up, heading));
+                if (!pounceHit && controller && controller.enabled && Mathf.Abs(AimPoint.y-transform.position.y)<1.2f &&
+                    along >= Mathf.Max(0, previous - 1.65f) && along <= Mathf.Min(travel, previous + step + 1.65f) &&
+                    Mathf.Abs(lateral) <= PounceHalfWidth && ClearStrike())
                 {
                     player.TakeContactDamage(AttackDamage, transform.position);
                     pounceHit = true;
@@ -225,14 +347,55 @@ namespace MainStage
 
         void FinishPounce()
         {
+            ClearWarning();
             pouncing = false;
             agent.baseOffset = floorOffset;
             motion.SetPouncePose(-1, heading);
             nextAttack = Time.time + .35f;
             nextPath = 0;
         }
+        internal MainStageShelter AvailableShelter { private get; set; }
+        MainStageShelter ShelterTarget;
+        const int ShelterWeight = 1, TurretWeight = 3, PlayerWeight = 2;
+        bool chosePreference, prefersTurret;
+        MainStageShelter fallbackShelter;
+        const float BaitRange = 5f, ReturnRange = 8f;
+        bool chasingDefender, returnDecided;
+
+        void UpdateShelterPursuit()
+        {
+            if (!fallbackShelter || turret || player.InCutscene) return;
+            float distanceSq = (controller.transform.TransformPoint(controller.center) - transform.position).sqrMagnitude;
+            if (distanceSq <= BaitRange * BaitRange)
+            {
+                returnDecided = false;
+                if (!ShelterTarget || !InAttackRange(StrikeReach)) return;
+                chasingDefender = true;
+                ShelterTarget = null;
+                agent.stoppingDistance = playerStopDistance;
+                if (attacking)
+                {
+                    attacking = false;
+                    motion.EndAttack();
+                    agent.speed = ChaseSpeed;
+                    nextAttack = Mathf.Max(nextAttack, Time.time + .25f);
+                }
+            }
+            else if (chasingDefender && !returnDecided && !attacking && distanceSq >= ReturnRange * ReturnRange)
+            {
+                // Decide once per retreat, not on every navigation refresh.
+                returnDecided = true;
+                if (Random.value < .5f)
+                {
+                    chasingDefender = false;
+                    ShelterTarget = fallbackShelter;
+                    agent.stoppingDistance = .08f;
+                }
+            }
+        }
+        NavMeshPath turretPath;
         MainStageTurret turret;
-        Vector3 AimPoint => turret ? turret.transform.TransformPoint(Vector3.up * MainStageTurret.PivotHeight) :
+        Vector3 AimPoint => ShelterTarget ? ShelterTarget.Face : turret ? turret.transform.TransformPoint(Vector3.up * MainStageTurret.PivotHeight) :
             controller.transform.TransformPoint(controller.center);
 
         void ReleaseTurret()
@@ -242,26 +405,50 @@ namespace MainStage
             if (agent) agent.stoppingDistance = playerStopDistance;
         }
 
-        void OnDisable() => ReleaseTurret();
+        void OnDisable() { ClearWarning(); ReleaseTurret(); }
 
         void TrackTarget()
         {
             if (Time.time < nextPath) return;
             nextPath = Time.time + (attacking ? .08f : .15f);
-            if (!attacking && !turret)
+            // Roll once per enemy, so path refreshes do not constantly switch targets.
+            if (!chosePreference)
             {
-                foreach (var deployed in MainStageTurret.Deployed)
-                {
-                    if (deployed.Pursuers >= 2 || (deployed.transform.position - transform.position).sqrMagnitude > 225f) continue;
-                    var path = new NavMeshPath();
-                    if (!agent.CalculatePath(deployed.transform.position, path) || path.status != NavMeshPathStatus.PathComplete) continue;
-                    agent.stoppingDistance = .05f;
-                    turret = deployed;
-                    turret.Pursuers++;
-                    break;
-                }
+                chosePreference = true;
+                int otherWeight = PlayerWeight + (AvailableShelter ? ShelterWeight : 0);
+                prefersTurret = Random.Range(0, TurretWeight + otherWeight) < TurretWeight;
+                if (AvailableShelter && Random.Range(0, otherWeight) < ShelterWeight)
+                    fallbackShelter = AvailableShelter;
             }
-            Vector3 destination = turret ? turret.transform.position : player.transform.position;
+            UpdateShelterPursuit();
+            if (!attacking && !turret && !chasingDefender && !returnDecided)
+            {
+                ShelterTarget = fallbackShelter;
+                if (prefersTurret)
+                {
+                    float best = float.PositiveInfinity;
+                    foreach (var candidate in MainStageTurret.Deployed)
+                    {
+                        if (!candidate || candidate.Broken) continue;
+                        float distance = (candidate.transform.position - transform.position).sqrMagnitude;
+                        if (distance > 225f) continue;
+                        float score = distance + candidate.Pursuers * 225f;
+                        if (score >= best) continue;
+                        turretPath ??= new NavMeshPath();
+                        if (!agent.CalculatePath(candidate.transform.position, turretPath) ||
+                            turretPath.status != NavMeshPathStatus.PathComplete) continue;
+                        best = score;
+                        turret = candidate;
+                    }
+                    if (turret)
+                    {
+                        ShelterTarget = null;
+                        turret.Pursuers++;
+                    }
+                }
+                agent.stoppingDistance = turret ? .05f : ShelterTarget ? .08f : playerStopDistance;
+            }
+            Vector3 destination = ShelterTarget ? ShelterTarget.Face + Vector3.back * 1.18f - Vector3.up * 1.1f : turret ? turret.transform.position : player.transform.position;
             if (turret)
             {
                 Vector3 approach = Vector3.ProjectOnPlane(transform.position - destination, Vector3.up);
@@ -277,11 +464,13 @@ namespace MainStage
 
         public void Hit() => ApplyDamage(1, Vector3.zero);
 
+        internal System.Action<MainStageBoxEnemy> OnCrawlerDeath;
         internal void ApplyDamage(int amount, Vector3 impactDirection, float pushScale = 1f)
         {
             if (hitsRemaining <= 0) return;
             hitsRemaining -= amount;
             if (hitsRemaining > 0) return;
+            ClearWarning();
             ReleaseTurret();
             if (player && amount != int.MaxValue)
                 player.GetComponent<MainStageTurretInventory>()?.RewardKill();
@@ -293,11 +482,20 @@ namespace MainStage
             }
             voice.Stop();
             footsteps.Stop();
+            if (bomber && charging && amount == int.MaxValue)
+            {
+                hull.enabled = false;
+                gameObject.SetActive(false);
+                Destroy(gameObject);
+                return;
+            }
             voice.clip = deathGroan;
             voice.volume = .36f;
             voice.pitch = Random.Range(.94f, 1.04f);
             voice.Play();
             if (hull) hull.enabled = false;
+            OnCrawlerDeath?.Invoke(this);
+            OnCrawlerDeath = null;
             if (motion) motion.Die(impactDirection, pushScale);
             else Destroy(gameObject);
         }
@@ -330,7 +528,7 @@ namespace MainStage
             // Do not hit through walls or props; ignore our own hull and the target.
             foreach (var hit in Physics.RaycastAll(origin, delta.normalized, delta.magnitude, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
             {
-                if (hit.transform.IsChildOf(transform) || hit.transform.IsChildOf(turret ? turret.transform : player.transform)) continue;
+                if (hit.transform.IsChildOf(transform) || hit.transform.IsChildOf(ShelterTarget ? ShelterTarget.transform : turret ? turret.transform : player.transform)) continue;
                 return false;
             }
             if (attacking && motion && motion.visual)
