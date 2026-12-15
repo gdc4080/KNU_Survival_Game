@@ -84,6 +84,46 @@ namespace MainStage
         }
         MainStageTurretInventory turretInventory;
         MainStageMenu menu;
+        void GuardWorkshopProps()
+        {
+            // Keep the passage between machines open, including under the overhead pipe.
+            foreach (var source in FindObjectsByType<BoxCollider>())
+            {
+                if (!source.enabled || source.isTrigger) continue;
+                Vector3 c = source.bounds.center;
+                if (c.x < 4 || c.x > 14 || c.z < 3 || c.z > 11 || c.y < 0 || c.y > 2) continue;
+                switch (source.name)
+                {
+                    case "Equipment workshop":
+                    case "CentrifugalPump":
+                    case "DieselGenerator":
+                    case "LoadedPallet":
+                    case "ControlConsole":
+                    case "Supply crate":
+                        Guard(source.transform, source.center, source.size);
+                        break;
+                }
+            }
+
+            var pipe = GameObject.Find("TransferRiser");
+            if (pipe)
+            {
+                Guard(pipe.transform, new Vector3(-1.4f,.08f,0), new Vector3(1.08f,.16f,.47f));
+                Guard(pipe.transform, new Vector3(1.45f,.08f,0), new Vector3(.43f,.16f,.47f));
+            }
+
+            void Guard(Transform parent, Vector3 center, Vector3 size)
+            {
+                var guard = new GameObject("Workshop climb guard") { layer = 2 };
+                guard.transform.SetParent(parent, false);
+                var box = guard.AddComponent<BoxCollider>();
+                box.excludeLayers = ~(1 << gameObject.layer);
+                float extension = 3f / Mathf.Abs(parent.lossyScale.y);
+                box.center = center + Vector3.up * (.5f * extension);
+                box.size = size + Vector3.up * extension;
+            }
+        }
+
         void Awake()
         {
             menu = gameObject.AddComponent<MainStageMenu>();
@@ -110,6 +150,7 @@ namespace MainStage
             hurtSound = Resources.Load<AudioClip>("PlayerHurt");
             recoveryCue = Resources.Load<AudioClip>("RecoveryCue");
             controller = GetComponent<CharacterController>();
+            GuardWorkshopProps();
             // Use the chassis footprint, since the visible sedan has a separate pivot.
             var vehicles = GameObject.Find("Vehicles");
             if (vehicles)

@@ -159,12 +159,7 @@ namespace MainStage
                 if (!damageApplied && elapsed >= ImpactTime)
                 {
                     damageApplied = true;
-                    if (InAttackRange(StrikeReach) && ClearStrike())
-                    {
-                        if (ShelterTarget) ShelterTarget.Damage(AttackDamage);
-                        else if (turret) turret.TakeStrike(AttackDamage);
-                        else player.TakeContactDamage(AttackDamage, transform.position);
-                    }
+                    ResolveStrike();
                 }
                 if (elapsed >= AttackDuration)
                 {
@@ -359,16 +354,25 @@ namespace MainStage
         const int ShelterWeight = 1, TurretWeight = 3, PlayerWeight = 2;
         bool chosePreference, prefersTurret;
         MainStageShelter fallbackShelter;
-        const float BaitRange = 5f, ReturnRange = 8f;
+        const float BaitRange = 5f, ReturnRange = 8f, CrawlerReturnRange = 12f;
+        bool crawlerApproaching, crawlerReachedPlayer;
         bool chasingDefender, returnDecided;
 
         void UpdateShelterPursuit()
         {
             if (!fallbackShelter || turret || player.InCutscene) return;
             float distanceSq = (controller.transform.TransformPoint(controller.center) - transform.position).sqrMagnitude;
+            float returnRange = canPounce ? CrawlerReturnRange : ReturnRange;
+            if (crawlerApproaching)
+            {
+                // Spawn distance alone must never trigger a retreat.
+                if (distanceSq >= returnRange * returnRange) return;
+                crawlerApproaching = false;
+            }
             if (distanceSq <= BaitRange * BaitRange)
             {
                 returnDecided = false;
+                if (canPounce) crawlerReachedPlayer = true;
                 if (!ShelterTarget || !InAttackRange(StrikeReach)) return;
                 chasingDefender = true;
                 ShelterTarget = null;
@@ -381,11 +385,11 @@ namespace MainStage
                     nextAttack = Mathf.Max(nextAttack, Time.time + .25f);
                 }
             }
-            else if (chasingDefender && !returnDecided && !attacking && distanceSq >= ReturnRange * ReturnRange)
+            else if (chasingDefender && !returnDecided && !attacking && distanceSq >= returnRange * returnRange)
             {
                 // Decide once per retreat, not on every navigation refresh.
                 returnDecided = true;
-                if (Random.value < .5f)
+                if (canPounce || Random.value < .5f)
                 {
                     chasingDefender = false;
                     ShelterTarget = fallbackShelter;
@@ -417,13 +421,20 @@ namespace MainStage
                 chosePreference = true;
                 int otherWeight = PlayerWeight + (AvailableShelter ? ShelterWeight : 0);
                 prefersTurret = Random.Range(0, TurretWeight + otherWeight) < TurretWeight;
-                if (AvailableShelter && Random.Range(0, otherWeight) < ShelterWeight)
+                if (canPounce && AvailableShelter)
+                {
+                    fallbackShelter = AvailableShelter;
+                    crawlerApproaching = true;
+                    chasingDefender = true;
+                    agent.stoppingDistance = playerStopDistance;
+                }
+                else if (AvailableShelter && Random.Range(0, otherWeight) < ShelterWeight)
                     fallbackShelter = AvailableShelter;
             }
             UpdateShelterPursuit();
-            if (!attacking && !turret && !chasingDefender && !returnDecided)
+            if (!attacking && !turret && (!chasingDefender || (crawlerReachedPlayer && prefersTurret)) && !returnDecided)
             {
-                ShelterTarget = fallbackShelter;
+                if (!chasingDefender) ShelterTarget = fallbackShelter;
                 if (prefersTurret)
                 {
                     float best = float.PositiveInfinity;
@@ -453,7 +464,7 @@ namespace MainStage
             {
                 Vector3 approach = Vector3.ProjectOnPlane(transform.position - destination, Vector3.up);
                 if (!agent.Raycast(destination, out _))
-                    destination += approach.normalized * TurretStopDistance;
+                    destination += TurretApproach(approach) * TurretStopDistance;
             }
             if (NavMesh.SamplePosition(destination, out var target, 2f, agent.areaMask))
                 agent.SetDestination(target.position);
@@ -500,6 +511,29 @@ namespace MainStage
             else Destroy(gameObject);
         }
 
+        Vector3 TurretApproach(Vector3 approach)
+        {
+            Vector3 direction = approach.sqrMagnitude > .0001f ? approach.normalized : -transform.forward;
+            if (!canPounce || turret.Pursuers < 2) return direction;
+            foreach (var other in FindObjectsByType<MainStageBoxEnemy>())
+            {
+                if (other == this || !other.canPounce || other.turret != turret) continue;
+                Vector3 offset = Vector3.ProjectOnPlane(other.transform.position - turret.transform.position, Vector3.up);
+                if (offset.magnitude > approach.magnitude + .1f) continue;
+                if (Mathf.Abs(offset.magnitude - approach.magnitude) <= .1f && GetEntityId().GetHashCode() < other.GetEntityId().GetHashCode()) continue;
+                if (Vector3.Angle(direction, offset) >= 58f) continue;
+                float side = Vector3.Cross(offset, direction).y >= 0 ? 1f : -1f;
+                for (int i = 0; i < 2; i++)
+                {
+                    Vector3 slot = Quaternion.AngleAxis((i == 0 ? side : -side) * 65f, Vector3.up) * offset.normalized;
+                    Vector3 point = turret.transform.position + slot * TurretStopDistance;
+                    if (NavMesh.SamplePosition(point, out var sample, .35f, agent.areaMask) && !agent.Raycast(sample.position, out _))
+                        return slot;
+                }
+            }
+            return direction;
+        }
+
         bool HoldTurretRange()
         {
             if (!InAttackRange(TurretStopDistance + .08f) || !ClearStrike()) return false;
@@ -521,13 +555,25 @@ namespace MainStage
             return Mathf.Abs(delta.y) < 1.2f && new Vector2(delta.x, delta.z).sqrMagnitude <= range * range;
         }
 
+        void ResolveStrike()
+        {
+            if (InAttackRange(StrikeReach) && ClearStrike())
+            {
+                if (ShelterTarget) ShelterTarget.Damage(AttackDamage);
+                else if (turret) turret.TakeStrike(AttackDamage);
+                else player.TakeContactDamage(AttackDamage, transform.position);
+            }
+        }
+
         bool ClearStrike()
         {
             Vector3 origin = transform.position + Vector3.up * .35f;
             Vector3 delta = AimPoint - origin;
-            // Do not hit through walls or props; ignore our own hull and the target.
+            // A second crawler crowding the same turret is not cover.
             foreach (var hit in Physics.RaycastAll(origin, delta.normalized, delta.magnitude, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
             {
+                if (canPounce && turret && hit.collider.GetComponentInParent<MainStageBoxEnemy>() is MainStageBoxEnemy ally &&
+                    ally.canPounce && ally.turret == turret) continue;
                 if (hit.transform.IsChildOf(transform) || hit.transform.IsChildOf(ShelterTarget ? ShelterTarget.transform : turret ? turret.transform : player.transform)) continue;
                 return false;
             }
